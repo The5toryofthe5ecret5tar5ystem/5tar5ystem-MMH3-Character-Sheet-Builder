@@ -1,29 +1,59 @@
-# 5tar5ystem MMH3 Character Sheet Builder
+# 5tar5ystem MMH3 Character Sheet + RefMod Builder
 
 **Repo**: [The5toryofthe5ecret5tar5ystem/5tar5ystem-MMH3-Character-Sheet-Builder](https://github.com/The5toryofthe5ecret5tar5ystem/5tar5ystem-MMH3-Character-Sheet-Builder) ·
-**License**: GPL-3.0 · **ComfyUI node**: `MiniMaxH3CharacterSheet` · **Installs as**: a
-custom-node folder (any name), typically `ComfyUI-H3-Character-Sheet`
-**Version**: 2.1.2 · [`CHANGELOG.md`](CHANGELOG.md) ·
+**License**: GPL-3.0 · **ComfyUI node**: `MiniMaxH3CharacterSheet` · **Installs as**: a custom-node
+folder (any name), typically `ComfyUI-H3-Character-Sheet` · **ComfyUI**: 0.45+ for the image engine
+
+**Version 3.0** · [`CHANGELOG.md`](CHANGELOG.md) ·
 [releases](https://github.com/The5toryofthe5ecret5tar5ystem/5tar5ystem-MMH3-Character-Sheet-Builder/releases) ·
-[`docs/civitai-post-2.0.md`](docs/civitai-post-2.0.md) is the short public writeup for 2.0
-(features, model links, install steps); [`docs/civitai-post.md`](docs/civitai-post.md) is the
-1.1.0 one it replaces
+public writeup: [`docs/civitai-v3.0.md`](docs/civitai-v3.0.md) ·
+example workflow: [`5tar5ystem MMH3 Character Sheet + RefMod Builder v3.0.json`](example_workflows/5tar5ystem%20MMH3%20Character%20Sheet%20%2B%20RefMod%20Builder%20v3.0.json)
 
-Standalone **MiniMax H3 character sheet builder** for ComfyUI: give it photos, videos
-and audio of a person, say what each reference is for, pick a matrix of views /
-poses / expressions, and get a composited character sheet you can feed straight
-back into a **ref2va** workflow as a single reference image.
+![The v3 workflow in ComfyUI: both checkpoints wired to one node, the panel open on an elf character sheet, and the RefMod export and Save Image nodes beside it](images/v3.0%20comfyui.png)
 
-No other custom node pack is required. The renders are done by **ComfyUI core
-MiniMax H3 nodes** (`MiniMaxH3ReferenceToVideo` -> `MiniMaxH3SigmaShift` -> sampler
--> `VAEDecode`); this pack adds the sheet: the cell matrix, the reference roles, the
-frame picker and the compositor.
+**A character sheet builder for ComfyUI, now drawn by MiniMax-H3-Image.** Give it pictures of a
+person, say what each one is for, tick the views / poses / expressions you want, and get one
+composited sheet - plus every panel as its own image, and a RefMod bundle (appearance *and* voice)
+if you want one. Two engines live in the same node: **H3-Image** for stills at about 16 MP (the
+default), and the **H3 video** model for clips, generated audio and video references. One switch in
+the panel header decides which one renders; wire both checkpoints and the switch is all you touch.
 
-* Folder / node type: `ComfyUI-H3-Character-Sheet` / `MiniMaxH3CharacterSheet` (a
-  workflow contract - the display name is cosmetic, the type is not).
-* Panel tabs: **References · Cells · Prompt · Results · Settings · Help**.
-* The **Help tab** carries this guide in the node, with a live ✓/✗ check of the model
-  files below, so you can see what is missing from inside ComfyUI.
+## What's new in 3.0
+
+* **Image engine, on by default.** One ~16 MP still per render in **6 steps at CFG 1** instead of a
+  22-frame clip at 25 - sharper panels, better layout control, a fraction of the sampling. The
+  comparison below is the same character, same prompts, same seeds, on the two engines.
+* **Medium dropdown** (Photograph, Cinematic, CGI, 3D render, Cartoon, Anime, Comic, Painting,
+  Watercolour, Pixel art, Match the reference, None) over a sentence box you can edit - H3-Image
+  takes its style from the prompt, so this is the difference between a photograph and concept art.
+* **One node, both checkpoints.** `image_model` next to `model`: the Video/Image chip chooses which
+  is sampled, so an image sheet and a video sheet no longer need re-wiring.
+* **Better prompts where it matters**: the outfit is pinned in every panel (it used to be
+  unmentioned when a reference had no role), one soft key light in one direction across all panels,
+  and side views that say *which* side.
+* **16 picture references** (video: 9), a stated canvas window of 4-16 MP, and a report that says
+  what was actually rendered.
+
+## The two engines, side by side
+
+Same character, same reference, same prompts. Left: the H3 **video** engine (v2.x behaviour).
+Right: the **image** engine, one still per cell.
+
+[![Side-by-side comparison: the video engine's sheet on the left and the image engine's on the right](images/v3%20ElfGirl%20Comparison.png)](images/v3%20ElfGirl%20Comparison.png)
+
+[![The same comparison on the face panel alone, showing the image engine's skin, hair and eye detail](images/v3%20ElfGirl%20Comparison-closeup.png)](images/v3%20ElfGirl%20Comparison-closeup.png)
+
+What the switch buys, in one line each:
+
+| | H3 video engine | H3-Image engine |
+|---|---|---|
+| Output | 22-frame clip per cell + generated audio | one still per cell (or the whole sheet in one) |
+| Sampling | ~25 steps over 22 frames | **6 steps over 1 frame** |
+| Panel size | ~1 MP (sheet composited at 4K) | **4-16 MP native**, state the size in the report |
+| Layout control | good | **explicit**: rows and columns, per-panel positions in pixels |
+| References | 9 pictures, 3 videos, 3 audios | **16 pictures** |
+| Extras | clips, audio, continuation, video refs | - |
+| Best for | likeness-critical sheets, motion, voice | detail, layout, iteration speed, final sheets |
 
 ## What it does
 
@@ -74,13 +104,13 @@ keep the frames they already have. On by default; see [the live strip](#the-live
 
 ## Screenshots
 
-A five-cell sheet straight out of the node - one image, one render:
+A v3 sheet straight out of the node - five panels, one queue, image engine, 4K cells:
 
 ![One-pass 4K character sheet: a headshot, a chest-up portrait, a full body front, a 90 degree side and a back view, arranged as one hero panel beside four smaller ones](images/sheet-4k-onepass-hero-4-panels.png)
 
-The `Hero + 4 panels` layout at the `4K` size, 3264 x 2176 in a single 5-frame H3 pass: headshot,
-chest-up portrait, full body front, 90 degree side, back, all neutral, on the flat neutral tan
-backdrop. The panels are sliced back out of this one image into `cells/` and `frames/`, so the frame
+The `Hero + 4 panels` layout, per-cell on the image engine: headshot, chest-up portrait, full body
+front, 90 degree side, back, all neutral, on the flat neutral tan backdrop - one soft key from the
+same side in every panel. The panels are sliced back out of this one image into `cells/` and `frames/`, so the frame
 picker, the Results tab and the RefMod export read a one-pass sheet panel by panel. The
 [per-cell pass](#one-pass-sheet-the-default) is one switch away when a panel has to be exactly
 right; see [how long it takes](#how-long-it-takes) for what each tier costs.
@@ -104,16 +134,42 @@ lend a face or hair arrives with neither. Its tile badge reads `blur auto · 1 p
 
 ## Models you need
 
-Four files plus one optional detector. The in-node **Help** tab checks all five
-against your running install and tells you the folder to drop each one in.
+**Six files** for both engines (four of them are the ones an H3 install already has), plus one
+optional face detector. The in-node **Help** tab checks them against your running install and tells
+you the folder to drop each one in.
+
+### Image engine (the default)
 
 | What | File | Where it goes | Get it from |
 |---|---|---|---|
-| Diffusion model | a **TURBO beta5** H3 checkpoint, e.g. `10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors` (14GB) or the `..._int8` 20GB build | `models/diffusion_models/` (a subfolder is fine) | [TenStrip/10Eros-Max](https://huggingface.co/TenStrip/10Eros-Max/tree/main) - or ComfyUI's own [repack](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models) (`minimax_h3_ref2va_pruned_int8_convrot`) at ~20 steps |
-| Text encoder | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` | `models/text_encoders/` | [Comfy-Org/MiniMax-H3 · text_encoders](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/text_encoders) - `CLIPLoader` with type **minimax** |
-| Video VAE | `minimax_h3_video_vae_fp16.safetensors` | `models/vae/` | [Comfy-Org/MiniMax-H3 · vae](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae) |
-| Audio VAE | `minimax_h3_audio_vae_fp32.safetensors` | `models/vae/` | same repo - H3 generates audio with every clip, so this is not optional |
-| Face detector *(optional)* | `face_yolov8m.pt` | `models/ultralytics/bbox/` - the models folder next to ComfyUI itself, which may differ from your `extra_model_paths.yaml` roots | [Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/tree/main), or install [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) which brings the file and the `ultralytics` package |
+| Image model | `minimax_h3_image_pruned_int8_convrot.safetensors` (**21 GB**, the one the example workflow wires) or `minimax_h3_image_pruned_w4a8.safetensors` (**12.5 GB**, smaller/slower to load, same output) | `models/diffusion_models/` (a subfolder is fine) | [Comfy-Org/MiniMax-H3-Image · diffusion_models](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/diffusion_models) · original [MiniMaxAI/MiniMax-H3-Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) (BF16, 68 GB) |
+| Image VAE | `minimax_h3_image_vae_fp16.safetensors` (1.2 GB) | `models/vae/` | [Comfy-Org/MiniMax-H3-Image · vae](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/vae) |
+
+### Video engine (optional, still fully supported)
+
+| What | File | Where it goes | Get it from |
+|---|---|---|---|
+| Video model | a TURBO H3 ref2va checkpoint - **10Eros Max** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` (23 GB), or `Minimax/dasiwa_minimax_h3_ref2va_..._turbo_int8...` (21 GB, what the example workflow wires) | `models/diffusion_models/` | [TenStrip/10Eros-Max](https://huggingface.co/TenStrip/10Eros-Max/tree/main) · ComfyUI's own repack: [Comfy-Org/MiniMax-H3 · diffusion_models](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models) (`minimax_h3_ref2va_pruned_int8_convrot`, ~20 steps) |
+| Video VAE | `minimax_h3_video_vae_fp16.safetensors` (5.2 GB) | `models/vae/` | [Comfy-Org/MiniMax-H3 · vae](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae) |
+| Audio VAE | `minimax_h3_audio_vae_fp32.safetensors` (600 MB) | `models/vae/` | same repo - H3 generates audio with every clip, so the video engine needs it |
+
+### Both engines
+
+| What | File | Where it goes | Get it from |
+|---|---|---|---|
+| Text encoder | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (**what the example wires**) or `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` | `models/text_encoders/` | [Comfy-Org/MiniMax-H3 · text_encoders](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/text_encoders) - `CLIPLoader` with type **minimax** |
+| Text encoder *(alternative)* | `qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors` - the same encoder, abliterated | `models/text_encoders/` | [sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4](https://huggingface.co/sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4) - drop-in for either engine, `CLIPLoader` type **minimax** |
+| Face detector *(optional)* | `face_yolov8m.pt` | `models/ultralytics/bbox/` - the models folder next to ComfyUI itself, which may differ from your `extra_model_paths.yaml` roots | [Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/tree/main), or install [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack), which brings the file and the `ultralytics` package |
+
+**The image engine is the cheapest way in**: two files (21 GB + 1.2 GB) on top of the text encoder,
+and no audio VAE. The video engine needs its own checkpoint plus the two video-side VAEs.
+
+**Steps**: the image engine ignores the step knobs entirely - H3-Image is distilled to **6 steps at
+CFG 1, euler/simple**, and anything else is simply not what the checkpoint was trained for. On the
+video engine the TURBO checkpoints bake the turbo delta into the weights and want 6-8 steps of
+`res_multistep` / `simple`; a non-turbo H3 checkpoint wants 20-30. With a TURBO file, do **not**
+also load a turbo LoRA, and skip cache/Spectrum nodes on reference runs (the 10Eros README's advice:
+they cost accuracy).
 
 **Steps**: 8 is the default everywhere, because the community TURBO checkpoints bake the
 turbo delta into the weights and their own recipe for `res_multistep` / `simple` is 6-8
@@ -129,34 +185,16 @@ ComfyUI's own H3 previews (and KJNodes' preview override) use, so you may alread
 the LIVE strip plays real frames; without it the strip falls back to latent2rgb: blurrier, still
 looping, nothing to install, and the render is unaffected either way.
 
-### The image engine (optional)
+### How the two engines differ inside the node
 
-The **Video / Image** switch in the panel's header picks the model that draws the sheet (it
-writes the node's own `engine` widget, which the Settings tab also shows). `image` is the default:
-**MiniMax-H3-Image**, the same family with the audio branch removed, which draws **one still at
-about 16 MP in 6 steps** - the whole sheet in one pass, or one still per cell when the one-pass
-switch is off. `video` is H3 ref2va, everything described above: clips, generated audio, video and
-audio references, latent continuation - and still the renderer that holds a likeness best. Saved
-workflows keep the engine they were saved with.
+The **Video / Image** switch in the panel's header (and the `engine` knob in Settings) picks the
+model. `image` wires `MiniMaxH3ImageConditioning` + `VAEDecode(image_vae)`; `video` wires
+`MiniMaxH3ReferenceToVideo` + `MiniMaxH3SigmaShift` + `VAEDecode(video_vae)`. Everything else -- the
+cells, the roles, the blur, the compositor, the picks, the RefMod export -- is the same code on
+both paths, which is why a sheet looks like a sheet either way.
 
-| What | File | Where it goes | Get it from |
-|---|---|---|---|
-| Image model | `minimax_h3_image_pruned_w4a8.safetensors` (12.5GB) or `minimax_h3_image_pruned_int8_convrot.safetensors` (21GB) | `models/diffusion_models/` | [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) |
-| Image VAE | `minimax_h3_image_vae_fp16.safetensors` (1.2GB) | `models/vae/` | same repo |
-
-The text encoder is the **same Qwen3-VL file** the video engine already needs, so the image engine
-adds about 14GB on disk, not a second 16GB encoder. It needs **ComfyUI 0.45 or newer** - the first
-release with `MiniMaxH3ImageConditioning`; an older build will not offer the engine's node.
-
-Wiring is three links: image model -> `UNETLoader` -> the node's `model` (or, with both
-checkpoints wired at once, the newer `image_model` socket - see below); the existing `CLIPLoader`
-(type **minimax**) -> `clip`; `VAELoader` (the image VAE) -> `image_vae`. The video and audio VAEs
-are not used by this engine, so they can stay unconnected.
-
-**Both checkpoints, one node.** `model` takes the H3 video checkpoint and `image_model` the
-H3-Image one; the Video/Image switch picks which socket is sampled, so an image sheet and a video
-sheet can share one node without re-wiring. Wired the wrong way round, the right class is used
-anyway and the report names the socket that ran.
+Saved workflows keep the engine they recorded: a 2.x file still opens and renders video until you
+flip the chip.
 
 **What it buys:** 16 MP stills instead of a 5-frame 7 MP clip; no frame picker, no clip drift, no
 "hold still between frame 0 and frame 4" prompt language; up to **16 picture references** instead
@@ -171,13 +209,13 @@ so the panel, picks and RefMod export are unchanged.
 
 **The Medium field is not optional in practice, and it is a dropdown.** The panel offers
 *Match the reference, Photograph, Cinematic film still, 3D render, Anime, Comic book, Painting,
-Watercolour, Pixel art, None*, plus a box you can type any sentence into — whatever is in the box
+Watercolour, Pixel art, None*, plus a box you can type any sentence into, and whatever is in the box
 is what the prompt gets. It defaults to *Photograph*: measured on a real photo reference that was
 the one that held both the likeness and the outfit. *Match the reference* asks for the reference's
 own medium, which is the right instruction for a cartoon reference, but in the A/B it read the
 picture as a style source and lost the face entirely, so it is a choice and not the default. For a
 cartoon character, pick *Anime*, *Comic book*, *Painting* or *Watercolour* (or write your own
-line) and give it a reference in that style — a preset changes the whole sample, so a photo
+line) and give it a reference in that style: a preset changes the whole sample, so a photo
 reference pushed into a cartoon is a new face, not the same one restyled. H3-Image decides the medium from the prompt.
 The video model does not need telling - it is trained on footage, so "the same person, five views"
 already means a photograph to it - but ask H3-Image for a *character sheet* with no medium named
@@ -194,7 +232,7 @@ collar and shoulders are the reference's clothes (not bare skin) and a view from
 to wear the same top. What no prompt can do is copy an outfit that is not in the picture: a
 head-and-shoulders reference leaves the full-body panels to invent everything below the collar,
 and a per-cell run invents it once per cell. The report says so (`Outfit: no reference names the
-clothing …`) — give a picture the role *"body and clothes"*, add a full-body reference, or render
+clothing ...`), so give a picture the role *"body and clothes"*, add a full-body reference, or render
 one-pass so the panels share one sampling context.
 
 **The panel's live preview works here too.** Each step's still is pooled down to a preview size
@@ -328,15 +366,15 @@ but the ratios between the rows are what to plan around.
 
 ## Using it
 
-0. **Open the ready-made workflow**: [`example_workflows/5tar5ystem MMH3 Character Sheet
-   Builder.json`](example_workflows/5tar5ystem%20MMH3%20Character%20Sheet%20Builder.json) - drag it
+0. **Open the ready-made workflow**: [`example_workflows/5tar5ystem MMH3 Character Sheet + RefMod
+   Builder v3.0.json`](example_workflows/5tar5ystem%20MMH3%20Character%20Sheet%20%2B%20RefMod%20Builder%20v3.0.json) - drag it
    onto the canvas, or *Workflow -> Open* it. It wires the H3 ref2va model, the Qwen3-VL
    text encoder, both VAEs and a SaveImage, and pre-builds a 5-cell matrix: face close-up,
    portrait, full body front, 90 deg profile and back, all neutral pose and expression -
    the same five the *Full Character Sheet* presets build, so the file is the shortest path
    from "opened it" to "queued it". Drop your references into the panel, type who the
    character is, press Queue.
-   [`... Builder + RefMod.json`](example_workflows/5tar5ystem%20MMH3%20Character%20Sheet%20Builder%20+%20RefMod.json)
+   the same file (v3.0 ships **one** example: both checkpoints wired, the export node appended)
    is the same graph with the export node appended: one queue renders the sheet, saves the
    PNG *and* writes the RefMod bundle (cells + composite + the sheet's own reference voice),
    so a sheet you like is a mod you can use without a second pass.
@@ -346,7 +384,7 @@ but the ratios between the rows are what to plan around.
 Both axes are **card rails**: each card is a picture of what it does - the layout cards draw the
 cells they build, the quality cards draw one frame or a filmstrip, the suite card draws its four
 boards - and clicking the picture applies it. Hover a card for the sentence that used to sit in a
-hint bar; the line under the rails is just the fact ("One pass (default) · Hero + 4 panels — 5
+hint bar; the line under the rails is just the fact ("One pass (default) · Hero + 4 panels - 5
 cell(s)"). An implementation detail that is also a promise: the cards are drawn from each preset's
 own ticks, so a card cannot show something different from what applying it does.
 
@@ -1173,7 +1211,7 @@ node that reads what the run wrote (the RefMod export below does).
 
 ## Exporting the sheet as a RefMod (appearance + voice)
 
-`example_workflows/5tar5ystem MMH3 Character Sheet Builder + RefMod.json` is this whole
+`example_workflows/5tar5ystem MMH3 Character Sheet + RefMod Builder v3.0.json` is this whole
 section, wired and ready: render the sheet, save the PNG, write the bundle - one Queue.
 The rest of this section is what the export node is doing.
 

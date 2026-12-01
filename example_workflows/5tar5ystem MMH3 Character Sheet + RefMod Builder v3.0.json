@@ -1,18 +1,18 @@
 {
   "id": "e33df930-397c-457c-b4eb-080b94dd2a33",
   "revision": 0,
-  "last_node_id": 8,
-  "last_link_id": 10,
+  "last_node_id": 11,
+  "last_link_id": 13,
   "nodes": [
     {
       "id": 2,
       "type": "UNETLoader",
       "pos": [
-        100,
-        50
+        110,
+        180
       ],
       "size": [
-        270,
+        270.81402749386837,
         82
       ],
       "flags": {
@@ -26,10 +26,11 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1
+            13
           ]
         }
       ],
+      "title": "h3 Video Diffusion Model",
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.37.0",
@@ -41,11 +42,11 @@
         }
       },
       "widgets_values": [
-        "Minimax/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors",
+        "Minimax/dasiwa_minimax_h3_ref2va_v5xs_pruned_graviton_turbo_int8_row-wise_convrot_runtime_mixed.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "Minimax/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors",
+        "unet_name": "Minimax/dasiwa_minimax_h3_ref2va_v5xs_pruned_graviton_turbo_int8_row-wise_convrot_runtime_mixed.safetensors",
         "weight_dtype": "default"
       },
       "color": "#233",
@@ -55,8 +56,8 @@
       "id": 3,
       "type": "CLIPLoader",
       "pos": [
-        100,
-        170
+        110,
+        300
       ],
       "size": [
         270,
@@ -104,8 +105,8 @@
       "id": 4,
       "type": "VAELoader",
       "pos": [
-        100,
-        320
+        110,
+        450
       ],
       "size": [
         270,
@@ -127,6 +128,7 @@
           ]
         }
       ],
+      "title": "Load h3 video VAE",
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.37.0",
@@ -150,8 +152,8 @@
       "id": 5,
       "type": "VAELoader",
       "pos": [
-        100,
-        420
+        110,
+        550
       ],
       "size": [
         270,
@@ -173,6 +175,7 @@
           ]
         }
       ],
+      "title": "Load h3 audio VAE",
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.37.0",
@@ -206,33 +209,44 @@
       "flags": {
         "pinned": true
       },
-      "order": 4,
+      "order": 6,
       "mode": 0,
       "inputs": [
         {
-          "name": "model",
+          "name": "image_model",
+          "shape": 7,
           "type": "MODEL",
-          "link": 1
+          "link": 12
+        },
+        {
+          "name": "model",
+          "shape": 7,
+          "type": "MODEL",
+          "link": 13
         },
         {
           "name": "video_vae",
+          "shape": 7,
           "type": "VAE",
           "link": 3
         },
         {
           "name": "audio_vae",
+          "shape": 7,
           "type": "VAE",
           "link": 4
         },
         {
           "name": "clip",
+          "shape": 7,
           "type": "CLIP",
           "link": 2
         },
         {
           "name": "image_vae",
+          "shape": 7,
           "type": "VAE",
-          "link": null
+          "link": 11
         }
       ],
       "outputs": [
@@ -276,15 +290,15 @@
       },
       "widgets_values": [
         "",
-        "{\"version\":1,\"refs\":{\"pictures\":[],\"videos\":[],\"audios\":[]},\"cells\":[{\"id\":\"face-neutral-neutral\",\"view\":\"face\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"portrait-neutral-neutral\",\"view\":\"portrait\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"front-neutral-neutral\",\"view\":\"front\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"profile-neutral-neutral\",\"view\":\"profile\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"back-neutral-neutral\",\"view\":\"back\",\"pose\":\"neutral\",\"expression\":\"neutral\"}],\"build\":{\"views\":[\"face\",\"front\"],\"poses\":[\"neutral\"],\"expressions\":[\"neutral\"]},\"render\":{\"background\":\"neutral\",\"blurScope\":\"hair\",\"continuity\":\"off\",\"exportVideo\":true,\"resolution\":\"4k\"},\"ui\":{\"compactKnobs\":true,\"nodePreviews\":\"panel\",\"panelPreview\":\"medium\",\"autoRefresh\":false}}",
+        "{\"version\":1,\"refs\":{\"pictures\":[],\"videos\":[],\"audios\":[]},\"cells\":[{\"id\":\"face-neutral-neutral\",\"view\":\"face\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"portrait-neutral-neutral\",\"view\":\"portrait\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"front-neutral-neutral\",\"view\":\"front\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"profile-neutral-neutral\",\"view\":\"profile\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"back-neutral-neutral\",\"view\":\"back\",\"pose\":\"neutral\",\"expression\":\"neutral\"}],\"build\":{\"views\":[\"face\",\"portrait\",\"front\",\"profile\",\"back\"],\"poses\":[\"neutral\"],\"expressions\":[\"neutral\"]},\"render\":{\"background\":\"tan\",\"blurScope\":\"hair\",\"continuity\":\"auto\",\"exportVideo\":true,\"resolution\":\"4k\",\"preset\":\"per-cell\",\"layoutPreset\":\"hero-4\"},\"ui\":{\"compactKnobs\":true,\"nodePreviews\":\"panel\",\"panelPreview\":\"medium\",\"autoRefresh\":false,\"suiteBoard\":\"\",\"followBoard\":true,\"refThumb\":\"m\"}}",
         "character_sheet",
         2048,
         22,
         8,
         "res_multistep",
         "simple",
-        878570126891543,
-        "randomize",
+        350655445390349,
+        "fixed",
         12,
         3,
         "match",
@@ -301,21 +315,21 @@
         "per framing",
         "auto",
         true,
-        true,
-        "video",
+        false,
+        "image",
         "A real photograph: photorealistic, natural skin with visible pore-level texture and fine hair detail, photographic lighting, camera-captured realism, editorial portrait photography, sharp photographic detail."
       ],
       "widgets_values_named": {
         "h3_character_sheet_ui": "",
-        "sheet_data": "{\"version\":1,\"refs\":{\"pictures\":[],\"videos\":[],\"audios\":[]},\"cells\":[{\"id\":\"face-neutral-neutral\",\"view\":\"face\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"portrait-neutral-neutral\",\"view\":\"portrait\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"front-neutral-neutral\",\"view\":\"front\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"profile-neutral-neutral\",\"view\":\"profile\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"back-neutral-neutral\",\"view\":\"back\",\"pose\":\"neutral\",\"expression\":\"neutral\"}],\"build\":{\"views\":[\"face\",\"front\"],\"poses\":[\"neutral\"],\"expressions\":[\"neutral\"]},\"render\":{\"background\":\"neutral\",\"blurScope\":\"hair\",\"continuity\":\"off\",\"exportVideo\":true,\"resolution\":\"4k\"},\"ui\":{\"compactKnobs\":true,\"nodePreviews\":\"panel\",\"panelPreview\":\"medium\",\"autoRefresh\":false}}",
+        "sheet_data": "{\"version\":1,\"refs\":{\"pictures\":[],\"videos\":[],\"audios\":[]},\"cells\":[{\"id\":\"face-neutral-neutral\",\"view\":\"face\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"portrait-neutral-neutral\",\"view\":\"portrait\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"front-neutral-neutral\",\"view\":\"front\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"profile-neutral-neutral\",\"view\":\"profile\",\"pose\":\"neutral\",\"expression\":\"neutral\"},{\"id\":\"back-neutral-neutral\",\"view\":\"back\",\"pose\":\"neutral\",\"expression\":\"neutral\"}],\"build\":{\"views\":[\"face\",\"portrait\",\"front\",\"profile\",\"back\"],\"poses\":[\"neutral\"],\"expressions\":[\"neutral\"]},\"render\":{\"background\":\"tan\",\"blurScope\":\"hair\",\"continuity\":\"auto\",\"exportVideo\":true,\"resolution\":\"4k\",\"preset\":\"per-cell\",\"layoutPreset\":\"hero-4\"},\"ui\":{\"compactKnobs\":true,\"nodePreviews\":\"panel\",\"panelPreview\":\"medium\",\"autoRefresh\":false,\"suiteBoard\":\"\",\"followBoard\":true,\"refThumb\":\"m\"}}",
         "output_name": "character_sheet",
         "cell_size": 2048,
         "frames_per_cell": 22,
         "steps": 8,
         "sampler_name": "res_multistep",
         "scheduler": "simple",
-        "seed": 878570126891543,
-        "control_after_generate": "randomize",
+        "seed": 350655445390349,
+        "control_after_generate": "fixed",
         "shift_video": 12,
         "shift_audio": 3,
         "ref_image_size": "match",
@@ -332,7 +346,9 @@
         "ref_scope": "per framing",
         "continuity": "auto",
         "export_video": true,
-        "single_pass": true
+        "single_pass": false,
+        "engine": "image",
+        "image_medium": "A real photograph: photorealistic, natural skin with visible pore-level texture and fine hair detail, photographic lighting, camera-captured realism, editorial portrait photography, sharp photographic detail."
       },
       "color": "#332922",
       "bgcolor": "#593930"
@@ -351,7 +367,7 @@
       "flags": {
         "pinned": true
       },
-      "order": 5,
+      "order": 7,
       "mode": 0,
       "inputs": [
         {
@@ -400,7 +416,7 @@
       "flags": {
         "pinned": true
       },
-      "order": 6,
+      "order": 8,
       "mode": 0,
       "inputs": [
         {
@@ -470,7 +486,7 @@
         }
       },
       "widgets_values": [
-        "elf_girl_test",
+        "ElfGirl001",
         "Full Reference",
         1152,
         9216,
@@ -486,7 +502,7 @@
         0
       ],
       "widgets_values_named": {
-        "name": "elf_girl_test",
+        "name": "ElfGirl001",
         "mode": "Full Reference",
         "ref_resolution": 1152,
         "max_tokens": 9216,
@@ -503,41 +519,103 @@
       },
       "color": "#323",
       "bgcolor": "#535"
+    },
+    {
+      "id": 10,
+      "type": "VAELoader",
+      "pos": [
+        110,
+        650
+      ],
+      "size": [
+        270,
+        58
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "Load h3 image VAE",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.37.0",
+        "Node name for S&R": "VAELoader",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.8"
+        }
+      },
+      "widgets_values": [
+        "minimax_h3_image_vae_fp16.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+      },
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 11,
+      "type": "UNETLoader",
+      "pos": [
+        110,
+        60
+      ],
+      "size": [
+        270.81402749386837,
+        82
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "h3 Image Diffusion Model",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.37.0",
+        "Node name for S&R": "UNETLoader",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.8"
+        }
+      },
+      "widgets_values": [
+        "Minimax/minimax_h3_image_pruned_int8_convrot.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "Minimax/minimax_h3_image_pruned_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "color": "#233",
+      "bgcolor": "#355"
     }
   ],
   "links": [
-    [
-      1,
-      2,
-      0,
-      6,
-      0,
-      "MODEL"
-    ],
-    [
-      2,
-      3,
-      0,
-      6,
-      3,
-      "CLIP"
-    ],
-    [
-      3,
-      4,
-      0,
-      6,
-      1,
-      "VAE"
-    ],
-    [
-      4,
-      5,
-      0,
-      6,
-      2,
-      "VAE"
-    ],
     [
       5,
       6,
@@ -585,6 +663,54 @@
       8,
       5,
       "STRING"
+    ],
+    [
+      11,
+      10,
+      0,
+      6,
+      5,
+      "VAE"
+    ],
+    [
+      3,
+      4,
+      0,
+      6,
+      2,
+      "VAE"
+    ],
+    [
+      4,
+      5,
+      0,
+      6,
+      3,
+      "VAE"
+    ],
+    [
+      2,
+      3,
+      0,
+      6,
+      4,
+      "CLIP"
+    ],
+    [
+      12,
+      11,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      13,
+      2,
+      0,
+      6,
+      1,
+      "MODEL"
     ]
   ],
   "groups": [],
@@ -592,14 +718,14 @@
   "extra": {
     "ue_links": [],
     "ds": {
-      "scale": 1.0152559799477074,
+      "scale": 1.015255979947707,
       "offset": [
-        194.37743272168072,
-        194.96976606379513
+        169.16403470562506,
+        196.9201813245204
       ]
     },
     "links_added_by_ue": [],
-    "frontendVersion": "1.53.10",
+    "frontendVersion": "1.59.10",
     "VHS_latentpreview": true,
     "VHS_latentpreviewrate": 0,
     "VHS_MetadataImage": true,

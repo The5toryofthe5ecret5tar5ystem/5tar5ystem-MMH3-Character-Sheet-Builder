@@ -32,8 +32,9 @@ log = logging.getLogger("H3-Character-Sheet.help")
 PROJECT = "5tar5ystem MMH3 Character Sheet Builder"
 
 #: Where the example workflow lives, relative to the pack, and its name in ComfyUI's list.
-EXAMPLE_WORKFLOW = "example_workflows/5tar5ystem MMH3 Character Sheet Builder.json"
-EXAMPLE_WORKFLOW_TITLE = "5tar5ystem MMH3 Character Sheet Builder"
+#: v3.0 ships ONE file: both checkpoints wired, the export node appended.
+EXAMPLE_WORKFLOW = "example_workflows/5tar5ystem MMH3 Character Sheet + RefMod Builder v3.0.json"
+EXAMPLE_WORKFLOW_TITLE = "5tar5ystem MMH3 Character Sheet + RefMod Builder v3.0"
 
 #: ComfyUI's models folder names, as the node's own loaders see them.
 DIFFUSION_FOLDER = "diffusion_models"

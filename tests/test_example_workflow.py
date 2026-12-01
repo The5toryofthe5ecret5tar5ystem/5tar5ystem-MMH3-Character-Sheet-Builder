@@ -23,9 +23,11 @@ from h3cs import sheet_spec as ss
 WORKFLOW_DIR = Path(__file__).resolve().parent.parent / "example_workflows"
 WORKFLOWS = sorted(WORKFLOW_DIR.glob("*.json"))
 
-#: The plain one-click sheet: the Help tab points at it and the payload assertions below are
-#: about that sheet. The ``+ RefMod`` example is the same graph with the export node appended,
-#: and is checked in its own section further down.
+#: The one example the pack ships: the Help tab points at it, it wires BOTH engines (an image
+#: UNETLoader on ``image_model`` and a video one on ``model``), and the export node is appended so
+#: one queue renders the sheet and writes the RefMod bundle. v3.0 folded the old plain and
+#: ``+ RefMod`` files into this one - two files that differed by a node were two things to keep
+#: in sync, and the plain one no longer showed the engine the pack now defaults to.
 CANONICAL = Path(help_mod.EXAMPLE_WORKFLOW).name
 
 
@@ -53,12 +55,13 @@ def _workflow(path: Path | None = None) -> dict:
     return _load(path or _named(CANONICAL))
 
 
-def test_the_pack_ships_both_examples():
+def test_the_pack_ships_one_example_and_the_help_tab_points_at_it():
     assert WORKFLOWS, f"expected an example workflow in {WORKFLOW_DIR}"
     for path in WORKFLOWS:
         assert path.name.endswith(".json")
-    assert _named(CANONICAL), "the Help tab points at the plain sheet example"
-    assert _refmod_path(), "the release highlights the + RefMod example"
+    assert _named(CANONICAL), "the Help tab points at an example that is not checked in"
+    # ... and it is the one that exports the bundle, so a single file covers both jobs.
+    assert _refmod_path()
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
@@ -68,7 +71,12 @@ def test_every_example_loads_as_a_graph(path):
     node_types = [node["type"] for node in data["nodes"]]
     for expected in ("UNETLoader", "CLIPLoader", "VAELoader", "MiniMaxH3CharacterSheet", "SaveImage"):
         assert expected in node_types, f"{expected} missing from {path.name}"
-    assert node_types.count("VAELoader") == 2, "one VAE loader for video, one for audio"
+    assert node_types.count("VAELoader") == 3, (
+        "one VAE loader for video, one for audio, one for the image engine"
+    )
+    assert node_types.count("UNETLoader") == 2, (
+        "both checkpoints are wired: the video one on 'model', the image one on 'image_model'"
+    )
     assert len(data["links"]) >= 5, "every input of the sheet node should be wired"
     for node in data["nodes"]:
         assert node.get("id") is not None and node.get("pos"), "nodes need an id and a position"
@@ -262,20 +270,23 @@ def test_widget_values_match_the_node_schema_order():
         f"{len(expected)}: {expected}"
     )
     settings = dict(zip(expected, values, strict=True))
-    assert settings["cell_size"] == 1024
+    # The v3 example is the 4K sheet the release screenshots were rendered from.
+    assert settings["cell_size"] == 2048
     assert settings["frames_per_cell"] == 22
     assert settings["sampler_name"] == "res_multistep"
     assert settings["scheduler"] == "simple"
     assert settings["sheet_layout"] == "hero-left"
     assert settings["sheet_columns"] == 2
+    assert settings["engine"] == "image", "v3 ships on the engine the pack now defaults to"
     assert settings["keep_frames"] is True
     assert settings["verbose_logging"] is False
     # Render settings live on the node's widgets (the payload carries references and
-    # cells), so the seed the node uses is the widget value. The shipped example is saved
-    # with seed mode `randomize`, so its stored seed is whatever the last run drew: pinning
-    # an exact number would only break the next time it is opened and saved.
+    # cells), so the seed the node uses is the widget value: pinning an exact number would
+    # only break the next time it is opened and saved. The mode itself is not pinned - the
+    # example is a working file, and whether its author left it randomising or fixed is their
+    # choice, not a contract.
     assert isinstance(settings["seed"], int)
-    assert settings["control_after_generate"] == "randomize"
+    assert settings["control_after_generate"] in ("fixed", "randomize", "increment", "decrement")
     spec = ss.parse_sheet_spec(settings["sheet_data"])
     assert len(spec.cells) == 5
     assert spec.global_prompt == "" and spec.negative_prompt == "", "the user fills these in"
