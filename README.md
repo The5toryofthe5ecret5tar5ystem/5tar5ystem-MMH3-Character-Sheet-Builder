@@ -129,6 +129,92 @@ ComfyUI's own H3 previews (and KJNodes' preview override) use, so you may alread
 the LIVE strip plays real frames; without it the strip falls back to latent2rgb: blurrier, still
 looping, nothing to install, and the render is unaffected either way.
 
+### The image engine (optional)
+
+The **Video / Image** switch in the panel's header picks the model that draws the sheet (it
+writes the node's own `engine` widget, which the Settings tab also shows). `image` is the default:
+**MiniMax-H3-Image**, the same family with the audio branch removed, which draws **one still at
+about 16 MP in 6 steps** - the whole sheet in one pass, or one still per cell when the one-pass
+switch is off. `video` is H3 ref2va, everything described above: clips, generated audio, video and
+audio references, latent continuation - and still the renderer that holds a likeness best. Saved
+workflows keep the engine they were saved with.
+
+| What | File | Where it goes | Get it from |
+|---|---|---|---|
+| Image model | `minimax_h3_image_pruned_w4a8.safetensors` (12.5GB) or `minimax_h3_image_pruned_int8_convrot.safetensors` (21GB) | `models/diffusion_models/` | [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) |
+| Image VAE | `minimax_h3_image_vae_fp16.safetensors` (1.2GB) | `models/vae/` | same repo |
+
+The text encoder is the **same Qwen3-VL file** the video engine already needs, so the image engine
+adds about 14GB on disk, not a second 16GB encoder. It needs **ComfyUI 0.45 or newer** - the first
+release with `MiniMaxH3ImageConditioning`; an older build will not offer the engine's node.
+
+Wiring is three links: image model -> `UNETLoader` -> the node's `model` (or, with both
+checkpoints wired at once, the newer `image_model` socket - see below); the existing `CLIPLoader`
+(type **minimax**) -> `clip`; `VAELoader` (the image VAE) -> `image_vae`. The video and audio VAEs
+are not used by this engine, so they can stay unconnected.
+
+**Both checkpoints, one node.** `model` takes the H3 video checkpoint and `image_model` the
+H3-Image one; the Video/Image switch picks which socket is sampled, so an image sheet and a video
+sheet can share one node without re-wiring. Wired the wrong way round, the right class is used
+anyway and the report names the socket that ran.
+
+**What it buys:** 16 MP stills instead of a 5-frame 7 MP clip; no frame picker, no clip drift, no
+"hold still between frame 0 and frame 4" prompt language; up to **16 picture references** instead
+of 9; and the model's own strongest asset - instruction following on explicit layouts ("2 rows and
+3 columns", "row 2, column 1"), which is exactly what the one-pass prompt asks for. It is also
+plain cheaper per cell: one still at 6 steps against 22 frames at 8.
+
+**Both modes work.** One-pass draws the whole sheet as one still. Per-cell draws one still per
+cell at the cell's own size and composites them with `H3SheetGrid`, so a panel can be re-rolled
+with its own seed; each cell's still is written exactly where the video pass writes its frames,
+so the panel, picks and RefMod export are unchanged.
+
+**The Medium field is not optional in practice, and it is a dropdown.** The panel offers
+*Match the reference, Photograph, Cinematic film still, 3D render, Anime, Comic book, Painting,
+Watercolour, Pixel art, None*, plus a box you can type any sentence into — whatever is in the box
+is what the prompt gets. It defaults to *Photograph*: measured on a real photo reference that was
+the one that held both the likeness and the outfit. *Match the reference* asks for the reference's
+own medium, which is the right instruction for a cartoon reference, but in the A/B it read the
+picture as a style source and lost the face entirely, so it is a choice and not the default. For a
+cartoon character, pick *Anime*, *Comic book*, *Painting* or *Watercolour* (or write your own
+line) and give it a reference in that style — a preset changes the whole sample, so a photo
+reference pushed into a cartoon is a new face, not the same one restyled. H3-Image decides the medium from the prompt.
+The video model does not need telling - it is trained on footage, so "the same person, five views"
+already means a photograph to it - but ask H3-Image for a *character sheet* with no medium named
+and it paints the reference photo as a glossy concept-art illustration. So the node carries a
+**Medium (image engine)** field, one sentence the image engine appends right after the sheet's
+global description. It defaults to a photographic line (*"A real photograph: photorealistic,
+natural skin with visible pore-level texture ..."*); edit it for another medium, or clear it to let
+the model choose (and the report will say so). Measured on one reference photo and one sheet
+prompt: without the line, a painted sheet; with it, a photograph. The video engine ignores it.
+
+**The outfit is pinned, but only as far as the reference shows it.** The prompt states the
+clothing in both passes and names the right picture as its owner; a head-only cell is told the
+collar and shoulders are the reference's clothes (not bare skin) and a view from behind is told
+to wear the same top. What no prompt can do is copy an outfit that is not in the picture: a
+head-and-shoulders reference leaves the full-body panels to invent everything below the collar,
+and a per-cell run invents it once per cell. The report says so (`Outfit: no reference names the
+clothing …`) — give a picture the role *"body and clothes"*, add a full-body reference, or render
+one-pass so the panels share one sampling context.
+
+**The panel's live preview works here too.** Each step's still is pooled down to a preview size
+and decoded by the same taeh3 / latent2rgb previewer as the video path, so the LIVE strip keeps
+updating during a sheet render. Treat that frame as an approximation of the step - both decoders
+are tuned on the video VAE, not the image one - while the sheet and cell outputs are decoded
+through `image_vae` and are exact.
+
+**What it gives up:** `clips/` export, generated audio, latent continuation and video/audio
+references - the engine renders stills, pictures only. The steps, sampler, scheduler and shift
+knobs do not apply: H3-Image is CFG-distilled and wants 6 steps at CFG 1 with euler/simple, so the
+node uses that recipe and says so in the report. In one-pass mode the canvas is clamped into the
+model's 4-16 MP working window regardless of the resolution buttons, and per-cell mode honours
+`Cell size` (the model is tuned for 4 MP and up, so small cells are reported as soft); the report
+states the size actually rendered.
+
+**License:** MiniMax-H3-Image ships under its own Community License, which asks for written
+authorization when annualized revenue exceeds 1M USD or when you host it for third parties. That
+is the weights' license; this pack's own code stays GPL-3.0.
+
 ### LoRAs
 
 There are two ways to render a sheet through a LoRA, and they compose:
@@ -1456,14 +1542,15 @@ start. Open the node's **Help** tab first: it checks your install and tells you 
 them are missing, where each one goes, and links to each download.
 
 Requirements: a ComfyUI build with the MiniMax H3 core nodes
-(`comfy_extras/nodes_minimax_h3.py`) and Pillow (ships with ComfyUI). See
-`requirements.txt`.
+(`comfy_extras/nodes_minimax_h3.py`) and Pillow (ships with ComfyUI). The optional
+**image engine** (`engine = image`, MiniMax-H3-Image) needs **ComfyUI 0.45 or newer**,
+the first release with `MiniMaxH3ImageConditioning`. See `requirements.txt`.
 
 ## Development
 
 ```bash
 pip install pytest
-PYTHONPATH=/path/to/ComfyUI pytest tests/ -q      # 719 tests, no GPU needed
+PYTHONPATH=/path/to/ComfyUI pytest tests/ -q      # 741 tests, no GPU needed
 npm install && npm test                            # panel (jsdom) + wiring tests
 ```
 

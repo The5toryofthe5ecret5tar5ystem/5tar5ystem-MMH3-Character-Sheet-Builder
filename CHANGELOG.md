@@ -4,7 +4,159 @@ All notable changes to **5tar5ystem MMH3 Character Sheet Builder** are recorded 
 follows [semantic versioning](https://semver.org/): the node type (`MiniMaxH3CharacterSheet`) and
 the payload contract are what "breaking" refers to, not the panel's layout.
 
-## [2.1.2] - 2026-10-14
+## [3.0.1] - 2026-11-30
+
+**Two checkpoints, one node; and the pose/view pass.**
+
+### Added
+
+* **`image_model` socket.** Wire the H3 video checkpoint to `model` and the H3-Image one to
+  `image_model` and the Video/Image switch decides which is sampled - no re-wiring between an
+  image sheet and a video one. The node checks the class (`resolve_engine_model`): the socket the
+  engine owns wins when it holds the right model, the other socket is used when it does instead
+  (with a line in the report), and only a genuinely wrong pairing raises.
+* **Sockets reordered: `image_model` on top, `model` directly under it.** The pair now reads as
+  "this is what the Video/Image switch picks between". All six sockets are optional for exactly
+  that reason — ComfyUI draws required inputs before optional ones, so no reordering can put an
+  optional socket above a required one — and the checks a required input used to make (unwired
+  model, clip, video VAE) moved into `execute`, where they name the socket and the file instead of
+  saying only "Required input is missing".
+* **Every socket is labelled**: *Image model*, *Video model*, *Video VAE*, *Audio VAE*,
+  *CLIP (text encoder)*, *Image VAE* — via the schema's `display_name`, so the socket ids stay
+  `image_model` / `model` / … and every saved workflow keeps its links (a renamed id silently
+  drops the link, which is worse than a plain name).
+* **Direction-aware views**: `profile-left`, `profile-right`, `face-profile-left`,
+  `face-profile-right`, and a mirrored `three-quarter-right`. "Full body (90 degrees, side)" left
+  the side to the model, so a turnaround could come back with the same side twice - the two sides
+  of a person are different data for a RefMod bundle or a LoRA. The generic 45s now name the side
+  they turn toward as well.
+
+### Fixed
+
+* **The pose pass.** Poses are prompts and only prompts, and five of them were writing lines that
+  fight the framing or the subject: `walking` said "toward the camera" (a contradiction in a back
+  view, which the model resolves by turning the figure around), `lying` said "her back" on a pack
+  that renders any subject, `reach-camera` needed a body facing the lens (now has an `aside` for
+  the side and back framings, the same mechanism the expressions use), and every floor pose now
+  says what touches the floor instead of leaving the model to invent a chair. All thirteen read
+  the same way: subject first, then weight, hands and feet.
+
+## [3.0.0] - 2026-11-29
+
+**MiniMax-H3-Image is the default renderer.** The pack draws a sheet with the still model unless
+you say otherwise; the video engine is one switch away and every saved workflow keeps the engine it
+recorded.
+
+### Changed
+
+* **`engine` defaults to `image`.** One still per render at 6 steps, ~16 MP, up to 16 picture
+  references - the engine whose output is a character sheet. `video` still does everything only it
+  can (clips, generated audio, video/audio references, latent continuation) and is still the better
+  renderer for holding a likeness. A missing `image_vae` is refused with the reason, so the
+  failure mode of switching an old workflow over is a sentence, not an `IndexError`.
+* **The engine switch lives in the panel header**, next to *Character Sheet Builder*: two chips,
+  Video and Image, writing the same `engine` widget the Settings grid shows.
+* **The medium is also on the main tab**, under the Character / Suppress prompt fields, as a
+  dropdown over an editable sentence - the same `image_medium` widget, so both places always agree.
+  It defaults to *Photograph*.
+* The two bundled example workflows stay on `video`: they ship without the image checkpoint and
+  VAE wired, so switching them to the new default would make a fresh download fail its own guard.
+* **Two new mediums: Cartoon and CGI** (`sheet_spec.IMAGE_MEDIUMS`), alongside *Match the
+  reference, Photograph, Cinematic film still, 3D render, Anime, Comic book, Painting, Watercolour,
+  Pixel art, None*. Anything typed into the box is used as written, so a medium of your own is one
+  sentence.
+
+## [2.2.0] - 2026-11-27
+
+**A second engine: MiniMax-H3-Image.** The sheet can now be drawn by a still-image model instead
+of the H3 video model - one 16 MP still per render, in 6 steps, either the whole sheet in one pass
+or one still per cell. The video engine is unchanged and still the default.
+
+### Added
+
+* **The live preview streams on the image engine too.** Each step's still is average-pooled to a
+  preview size (the still is a whole 4-16 MP render, so an unpooled decode would cost seconds per
+  step) and decoded by the same `taeh3` / `latent2rgb` previewer the video path uses, one frame per
+  step, in both one-pass and per-cell mode. Both decoders are tuned on the *video* VAE, so the frame
+  is an approximation of the step; the sheet and cell outputs are decoded through `image_vae` and
+  stay exact. Reported as "Live preview accuracy: approximate".
+* **The medium is a dropdown with a free-text box** — *Match the reference, Photograph, Cinematic
+  film still, 3D render, Anime, Comic book, Painting, Watercolour, Pixel art, None*, or any
+  sentence typed into the box (`sheet_spec.IMAGE_MEDIUMS`, exported to the panel through the knob
+  metadata as `kind: "medium"` + `presets`). A preset name, the sentence a preset stands for, and a
+  hand-written sentence are all accepted, so payloads written before the dropdown keep working.
+  Measured on one photo reference, 2-cell per-cell runs, same seed: *Photograph* held the face, the
+  black tee and the necklace; *Match the reference* ("the same medium as `<Picture 1>`") came back
+  as a different person — naming the picture as a medium competes with naming it as the identity —
+  and *Anime* produced a clean cel-shaded sheet. Default stays *Photograph*; *Match* and the
+  stylised presets are choices.
+* **A `Medium (image engine)` field** (STRING widget, appended last, default = a photographic
+  sentence). H3-Image takes the medium from the prompt; the video model never needed telling.
+  Asked for a *character sheet* with no medium named, the image engine paints a reference
+  photograph as a glossy concept-art illustration - measured on one reference and one sheet
+  prompt: without the line a painted sheet, with it a photograph. The line sits right after the
+  sheet's global description in both passes, is editable per sheet, and an empty value means "let
+  the model choose" (reported as `Medium (image engine): none`). The video engine ignores it.
+  `render.imageMedium` round-trips in `sheet_data`, and the image-engine still wording says
+  "rendered" instead of "drawn".
+### Fixed
+
+* **The outfit was the one thing the prompt never mentioned.** With a reference whose role was
+  left empty (the common case: a photo dropped in), no `clothing` attribute was claimed, so no
+  outfit sentence was emitted at all - while the hair had its unconditional "does not change with
+  the camera" clause. The result, measured on five per-cell image-engine renders of one photo:
+  five different outfits, a bare-shouldered face close-up and a topless view from behind, with the
+  hair perfectly consistent. The clothing sentence is now unconditional ("Wear the same clothes as
+  <Picture 1> in every image: the same garments, colours, cut, fabric and accessories … nothing
+  added, removed, opened, shortened or swapped"), a head-only framing adds "the collar, the
+  shoulders and whatever else the frame shows are <Picture 1>'s clothes, not bare skin" instead of
+  being skipped as a hidden attribute, and the outfit reference keeps its own owner sentence.
+* **A report note when nothing specifies the outfit** (`sheet_spec.missing_outfit_note`): an
+  empty role, or a face-only role, with full-body panels in the sheet now says that the clothing
+  is whatever a picture happens to show - and recommends a role, a full-body picture, or one-pass
+  - instead of leaving a drifting sheet unexplained.
+* **The engine is a switch in the panel header**, next to *Character Sheet Builder*, instead of a
+  row inside Settings: two chips (Video / Image) that write the node's own `engine` widget, so the
+  Settings grid, a saved workflow and a headless run all read the same value.
+* **`engine` knob (`video` / `image`)** in the Settings tab. `image` samples
+  ComfyUI's `MiniMaxH3ImageConditioning` + `VAEDecode` with the image VAE: one still per render,
+  at about 16 MP, with the checkpoint's own fixed recipe (6 steps, CFG 1, euler/simple). The
+  one-pass prompt drops the two audio blocks and the "unchanged to the last frame" wording the
+  video model needs, and keeps the per-panel lines.
+* **Per-cell image pass.** With the one-pass switch off, every cell is its own still: one
+  `MiniMaxH3ImageConditioning` + sampler + `VAEDecode` per cell at the cell's own size, composed by
+  the same `H3SheetGrid` the video pass uses and written where the video pass writes its frames, so
+  the panel, the picks and the RefMod export are unchanged. Each cell keeps its own seed (and only
+  its own pictures); clips, audio and continuation are reported as video-engine features.
+* **`image_vae` input** (optional VAE, ignored by the video engine). The image engine anchors
+  the reference pictures as latents through it; without it H3-Image only reads them textually.
+* **16 picture references** on the image engine (`MAX_PICTURES_IMAGE`), against the video node's
+  9. Enabled video/audio references are reported as not sent rather than silently dropped.
+* **The one-pass canvas is clamped into H3-Image's 4-16 MP window** and the report states the size
+  actually rendered; per-cell mode honours `cell_size` and reports cells below the model's 4 MP
+  tuning as soft. The resolution buttons still set the starting point.
+* **Help tab: "The image engine"** section with the two extra files, the wiring, the fixed
+  recipe, the 0.45 ComfyUI floor and the weights license.
+* **README**: an "image engine" subsection under Models you need and under the one-pass sheet.
+* The two example workflows carry the new `engine` widget and the `image_vae` input slot.
+
+### Fixed
+
+* **A model/engine mismatch is refused up front.** Wiring `minimax_h3_image_pruned_*` while the
+  engine is `video` (or the H3 video checkpoint while the engine is `image`) used to reach the
+  sampler and die with a bare `IndexError: tuple index out of range` - the two models are different
+  ComfyUI classes with different `extra_conds`. The node now reads the wired model's class and
+  says which knob to change. A missing `image_vae` is refused the same way.
+
+### Changed
+
+* Tests: the image engine's medium line (present for `image`, absent for `video`, cleared on
+  request with its report note, in both passes) and the widget wiring.
+* Tests: 14 new cases for the image engine (one-pass and per-cell graph shape, node-schema wiring,
+  prompt variants, canvas window, reference limit, pictures-only references, widget precedence,
+  model/engine guard, live-preview wrapping, still pooling, the medium line, the outfit
+  sentence and its report note, the medium presets, the new default, the view pair, the second model socket, the socket order and the
+  light clause); the suite is 761 tests.
 
 **Two 45 degree head-and-chest framings, and one file one spelling.** The 45 degree angle is
 where an identity either holds up or collapses, so it now exists at all three camera distances.
