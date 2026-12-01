@@ -335,9 +335,13 @@ clones), so a stack in the tab plus one in the graph is simply both.
 
 ## How long it takes
 
-Measured on an **RTX 5090 (32 GB)** with a TURBO H3 checkpoint at 8 steps and `res_multistep` / `simple` -
+**The headline, on one 5090:** a standard per-cell 4K sheet took **over 10 minutes** on the video
+engine and takes **110 seconds** on the image engine. Same sheet, same reference, same panel sizes;
+five cells of 22 frames at ~25 steps became five stills at 6 steps.
+
+Measured on an **RTX 5090 (32 GB)** with a TURBO H3 checkpoint at 8 steps and `res_multistep` / `simple`,
 i.e. the shipped presets, unchanged. A sheet is five cells, so the per-cell figure is the wait
-between live-preview cells:
+between live-preview cells. These are the **video engine** numbers, the slow path:
 
 | Render | Cells | Per cell | Whole sheet |
 | --- | --- | --- | --- |
@@ -351,6 +355,10 @@ budget for a prompt you are still iterating on. The two per-cell rows are the cl
 five renders of 22 frames each cost what they cost because a frame picker, per-cell clips and latent
 continuation come with them; the Fidelity row is the Balanced row at twice the linear resolution, so
 about four times the pixels and ~4.7x the wall clock (378 s against 81 s).
+
+The **image engine** replaces all of that for a still sheet: five cells at 4 MP each finish in
+**110 s** instead of 10+ minutes, because a cell is one still at 6 steps rather than 22 frames at 25.
+Video-only work (clips, generated audio) still pays the numbers above.
 
 The one-pass figure was measured on a 5090 at 8 steps; these are single measurements on one machine -
 a slower GPU, a non-turbo checkpoint at 20-30 steps, or the 1440p and 1080p sizes scale from them -

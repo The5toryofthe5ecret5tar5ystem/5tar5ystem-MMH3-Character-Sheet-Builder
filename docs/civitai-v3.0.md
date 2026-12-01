@@ -28,6 +28,20 @@ closely because the model was asked for an image, not a frame.
 
 ---
 
+## Speed: 10+ minutes down to 110 seconds
+
+The same per-cell 4K character sheet, on the same RTX 5090:
+
+| | Video engine | Image engine |
+|---|---|---|
+| A standard per-cell 4K sheet | **over 10 minutes** | **110 seconds** |
+
+Five cells of 22 frames at ~25 steps became five stills at 6 steps. Same sheet, same reference,
+sharper panels. In practice that is the difference between setting a render going and coming back
+later, and trying another prompt while you are still looking at the first result.
+
+---
+
 ## What you get
 
 **Both engines, one node.** Wire the image checkpoint to `image_model` and the video one to `model`,

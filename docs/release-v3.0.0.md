@@ -20,6 +20,14 @@ Skin, hair strands and eye detail survive at panel sizes the video engine had to
 you trade is motion: no clips, no generated audio, no video references, which is why the video
 engine still ships and is still one chip away.
 
+## Speed: 10+ minutes to 110 seconds
+
+The same per-cell 4K character sheet, on the same RTX 5090: **over 10 minutes** on the video engine,
+**110 seconds** on the image engine. Five cells of 22 frames at ~25 steps became five stills at 6
+steps, and nothing about the sheet changed except that the panels are sharper.
+
+That is the practical difference between "set it going and come back" and "try another prompt".
+
 ## What's new
 
 ### Image engine (default)
