@@ -40,6 +40,7 @@ import numpy as np
 
 from .sheet_layout import layout_rects, sheet_canvas_size
 from .sheet_spec import (
+    ENGINE_IMAGE,
     ONE_PASS_ALIGN,
     ONE_PASS_FRAMES,
     ONE_PASS_MAX_PIXELS,
@@ -62,6 +63,14 @@ MIN_ONE_PASS_EDGE = 256
 #: and one sampling context only has so much attention to spread. A warning rather than a cap - the
 #: panel count is the user's call.
 ONE_PASS_PANEL_COMFORT = 8
+
+#: H3-Image's practical range: it is tuned for about 16 MP and works down to about 4 MP. The
+#: image engine clamps a chosen canvas into that window, because outside it the model is being
+#: asked for something it was not trained on.
+IMAGE_MIN_PIXELS = 4_000_000
+IMAGE_NATIVE_PIXELS = 16_000_000
+#: The image engine renders one still, so the "clip" is one frame.
+IMAGE_FRAMES = 1
 
 #: Backdrop a sliced panel is padded onto when it lands in a common IMAGE batch (see
 #: ``slice_panels``). Panels have different shapes - a hero box is tall, a grid cell is not - and an
@@ -91,10 +100,22 @@ def one_pass_size(spec: SheetSpec) -> tuple[int, int]:
     """
     width, height = sheet_canvas_size(spec.layout)
     width, height = align_one_pass_edge(width), align_one_pass_edge(height)
+    if spec.render.engine == ENGINE_IMAGE:
+        return _image_canvas(width, height)
     budget = one_pass_budget(spec)
     if budget <= 0 or width * height <= budget:
         return width, height
     factor = math.sqrt(budget / float(width * height))
+    return align_one_pass_edge(round(width * factor)), align_one_pass_edge(round(height * factor))
+
+
+def _image_canvas(width: int, height: int) -> tuple[int, int]:
+    """Scale a canvas into H3-Image's working window, aspect and 32px grid preserved."""
+    area = width * height
+    target = min(IMAGE_NATIVE_PIXELS, max(IMAGE_MIN_PIXELS, area))
+    if target == area:
+        return width, height
+    factor = math.sqrt(target / float(area))
     return align_one_pass_edge(round(width * factor)), align_one_pass_edge(round(height * factor))
 
 
@@ -128,9 +149,15 @@ def one_pass_plan(spec: SheetSpec) -> dict[str, Any]:
     # The rects come from the render's OWN canvas (see layout_rects): the prompt states the panel
     # boxes of the image H3 is about to draw, and the same rects slice it back up afterwards.
     _, rects = layout_rects(panels, spec.layout, canvas=(width, height))
-    frames = align_h3_frames(ONE_PASS_FRAMES, fallback=ONE_PASS_FRAMES)
-    sheet_frame = min(ONE_PASS_SHEET_FRAME, max(0, frames - 1))
-    prompt = build_sheet_prompt(spec, panels, size=(width, height), rects=rects)
+    if spec.render.engine == ENGINE_IMAGE:
+        frames = IMAGE_FRAMES
+        sheet_frame = 0
+    else:
+        frames = align_h3_frames(ONE_PASS_FRAMES, fallback=ONE_PASS_FRAMES)
+        sheet_frame = min(ONE_PASS_SHEET_FRAME, max(0, frames - 1))
+    prompt = build_sheet_prompt(
+        spec, panels, size=(width, height), rects=rects, engine=spec.render.engine
+    )
 
     pixels = width * height
     notes: list[str] = []
@@ -139,7 +166,19 @@ def one_pass_plan(spec: SheetSpec) -> dict[str, Any]:
         warnings.append(
             "One-pass render has no cells to describe - the sheet would be a picture of nothing."
         )
-    if width * height != sheet_width * sheet_height:
+    if spec.render.engine == ENGINE_IMAGE:
+        notes.append(
+            f"H3-Image engine: one still at {width}x{height} ({pixels / 1_000_000:.1f} MP) in 6 "
+            "steps at CFG 1 with euler/simple - the checkpoint's own recipe. It renders no clip "
+            "and no audio, and the steps/sampler/scheduler/shift widgets do not apply."
+        )
+        ignored = [ref for ref in spec.refs if ref.enabled and ref.kind != "picture"]
+        if ignored:
+            warnings.append(
+                f"the image engine takes picture references only: {len(ignored)} enabled "
+                "video/audio reference(s) are not sent."
+            )
+    elif width * height != sheet_width * sheet_height:
         notes.append(
             f"the sheet's own canvas is {sheet_width}x{sheet_height} "
             f"({(sheet_width * sheet_height) / 1_000_000:.1f} MP); this pass renders "
@@ -147,7 +186,7 @@ def one_pass_plan(spec: SheetSpec) -> dict[str, Any]:
             f"{ONE_PASS_MAX_PIXELS / 1_000_000:.1f} MP is the budget for a canvas nobody chose. "
             "The layout is the same, only smaller - pick a resolution to render it as-is."
         )
-    if pixels > ONE_PASS_MAX_PIXELS:
+    if spec.render.engine != ENGINE_IMAGE and pixels > ONE_PASS_MAX_PIXELS:
         notes.append(
             f"rendering {width}x{height} = {pixels / 1_000_000:.1f} MP in one pass "
             f"(above the {ONE_PASS_MAX_PIXELS / 1_000_000:.1f} MP guidance): the chosen "
@@ -266,10 +305,20 @@ def one_pass_report_lines(
     """The one-pass report block (kept in the same voice as the per-cell pass)."""
     panels = plan.get("panels") or []
     width, height = int(plan.get("width") or 0), int(plan.get("height") or 0)
+    if spec.render.engine == ENGINE_IMAGE:
+        intro = (
+            "One-pass sheet: MiniMax-H3-Image drew the whole sheet as ONE still "
+            "(no clip, no audio)."
+        )
+    else:
+        frames = int(plan.get("frames") or ONE_PASS_FRAMES)
+        intro = (
+            "One-pass sheet: the whole sheet from ONE H3 render "
+            f"({frames} frame{'s' if frames != 1 else ''}, sheet = frame "
+            f"{int(plan.get('sheetFrame') or 0)})."
+        )
     lines = [
-        "One-pass sheet: the whole sheet from ONE H3 render "
-        f"({int(plan.get('frames') or ONE_PASS_FRAMES)} frames, sheet = frame "
-        f"{int(plan.get('sheetFrame') or 0)}).",
+        intro,
         f"Canvas: {width}x{height} "
         f"({(width * height) / 1_000_000:.1f} MP, snapped up to a {ONE_PASS_ALIGN}px grid).",
         f"Panels: {len(panels)} ({', '.join(cell.id for cell in panels) or 'none'}) "
@@ -285,8 +334,9 @@ def one_pass_report_lines(
             "per-view images (RefMod members above all) exist without a per-cell render."
         )
     if frame_count is not None:
+        count = int(frame_count)
         lines.append(
-            f"Kept {int(frame_count)} frame(s) of the render"
+            f"Kept {count} frame{'s' if count != 1 else ''} of the render"
             + (f"; the sheet is {still_path}." if still_path is not None else ".")
         )
     for note in plan.get("notes") or []:

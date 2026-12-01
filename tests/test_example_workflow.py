@@ -223,7 +223,7 @@ def test_execute_accepts_every_widget_the_schema_declares():
 
     schema = sheet_node.MiniMaxH3CharacterSheet.define_schema()
     params = set(inspect.signature(sheet_node.MiniMaxH3CharacterSheet.execute).parameters)
-    link_inputs = {"model", "video_vae", "audio_vae", "clip"}
+    link_inputs = {"model", "video_vae", "audio_vae", "clip", "image_vae", "image_model"}
     missing = [
         getattr(item, "id", None)
         for item in schema.inputs
@@ -246,7 +246,7 @@ def test_widget_values_match_the_node_schema_order():
     data = _workflow()
     node = next(item for item in data["nodes"] if item["type"] == "MiniMaxH3CharacterSheet")
     schema = sheet_node.MiniMaxH3CharacterSheet.define_schema()
-    link_inputs = {"model", "video_vae", "audio_vae", "clip"}
+    link_inputs = {"model", "video_vae", "audio_vae", "clip", "image_vae", "image_model"}
     expected = [""]
     for item in schema.inputs:
         name = getattr(item, "id", None)

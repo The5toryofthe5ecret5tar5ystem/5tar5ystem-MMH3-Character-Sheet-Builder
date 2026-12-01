@@ -242,7 +242,7 @@ def test_a_face_framing_keeps_the_eye_contact_the_expression_asks_for():
 def test_a_body_framing_with_a_non_neutral_pose_says_so():
     spec, cell = _cell("three-quarter", pose="reach-camera")
     prompt = ss.build_cell_prompt(spec, cell)
-    assert "reaching straight toward the camera" in prompt
+    assert "reaching straight toward the viewer" in prompt
     assert "forced perspective" in prompt
 
 

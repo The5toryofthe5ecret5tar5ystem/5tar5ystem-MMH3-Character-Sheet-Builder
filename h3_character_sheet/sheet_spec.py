@@ -53,6 +53,116 @@ MIN_CELL_FRAMES = 5
 MAX_CELL_FRAMES = 425
 DEFAULT_CELL_FRAMES = 22
 
+#: Which renderer draws the sheet. ``video`` is H3 ref2va - the pack's original engine, and
+#: the only one that produces clips, audio and latent continuation. ``image`` is
+#: MiniMax-H3-Image: a still per render, 6 steps, and picture references only.
+ENGINE_VIDEO = "video"
+ENGINE_IMAGE = "image"
+ENGINES = (ENGINE_VIDEO, ENGINE_IMAGE)
+#: The image engine draws a new sheet by default: one still per render at 6 steps, which is what
+#: a character sheet is for. The video engine stays one click away (and every saved workflow keeps
+#: the engine it recorded), because clips, audio, video references and latent continuation only
+#: exist there.
+DEFAULT_ENGINE = ENGINE_IMAGE
+
+#: H3-Image accepts up to 16 picture references (the video node's autogrow caps at 9).
+MAX_PICTURES_IMAGE = 16
+
+#: Every medium the image engine can be asked to draw in, keyed by what the panel's dropdown
+#: shows. ``match`` is the one that respects the reference: it names the reference's own medium
+#: instead of picking one, which is what a sheet made from a cartoon drawing needs and what a
+#: sheet made from a photograph needs too - the model has no way to tell which it was given.
+#: ``none`` says nothing at all (the model picks, and tends to paint); anything that is not a key
+#: here is used verbatim, so a sentence typed by hand is a medium of its own.
+IMAGE_MEDIUMS: dict[str, str] = {
+    "match": (
+        "The same medium as <Picture 1>: the same rendering style, the same level of realism, the "
+        "same materials and the same colour treatment - a photograph stays a photograph, and a "
+        "drawing stays a drawing of the same kind."
+    ),
+    "photo": (
+        "A real photograph: photorealistic, natural skin with visible pore-level texture and fine "
+        "hair detail, photographic lighting, camera-captured realism, editorial portrait "
+        "photography, sharp photographic detail."
+    ),
+    "cinematic": (
+        "A cinematic film still: photorealistic, film grain, anamorphic lens character, motivated "
+        "lighting with a clear key and falloff, natural skin texture and high dynamic range."
+    ),
+    "cgi": (
+        "A CGI animated-film look: a 3D character with smooth stylised proportions, soft global "
+        "illumination, subsurface scattering in the skin, clean materials and a gentle rim light - "
+        "rendered by a studio, not photographed."
+    ),
+    "render3d": (
+        "A 3D render: physically based shading, subsurface scattering in the skin, clean geometry, "
+        "soft ambient occlusion and contact shadows, rim light on the edges, no brushwork and no "
+        "photo noise."
+    ),
+    "cartoon": (
+        "A cartoon illustration: bold clean outlines, simple flat shading with a few hard shadow "
+        "shapes, softened exaggerated proportions, bright saturated flat colours and friendly, "
+        "appealing features."
+    ),
+    "anime": (
+        "An anime illustration: clean cel shading, crisp line art, flat colour fills with hard "
+        "shadow shapes, a limited palette, large expressive stylised eyes."
+    ),
+    "comic": (
+        "A comic-book illustration: bold black ink line art, flat colour fills, halftone dot "
+        "shading, hard shadow shapes and a limited printing palette."
+    ),
+    "painting": (
+        "A digital painting: visible brushwork, blended edges, painterly rendering of skin and "
+        "fabric, canvas-like texture and a warm palette."
+    ),
+    "watercolour": (
+        "A watercolour painting: translucent washes, visible paper grain, soft bleeding edges, "
+        "reserved white highlights and a light palette."
+    ),
+    "pixel": (
+        "Pixel art: a small fixed palette, hard-edged square pixels, deliberate dithering, no "
+        "anti-aliasing, no blur and no photographic detail."
+    ),
+    "none": "",
+}
+
+#: What the panel calls each of them.
+IMAGE_MEDIUM_LABELS: dict[str, str] = {
+    "match": "Match the reference",
+    "photo": "Photograph",
+    "cinematic": "Cinematic film still",
+    "cgi": "CGI",
+    "render3d": "3D render",
+    "cartoon": "Cartoon",
+    "anime": "Anime",
+    "comic": "Comic book",
+    "painting": "Painting",
+    "watercolour": "Watercolour",
+    "pixel": "Pixel art",
+    "none": "None (let the model choose)",
+}
+
+#: What the image engine is asked to draw IN, as its own line in the prompt.
+#:
+#: The video model needs no such sentence: it is trained on footage, so "the same person, five
+#: views" already means a photograph to it. H3-Image decides the medium from the prompt, and with
+#: nothing said it drifts to a painted concept-art look - measured on one reference photograph and
+#: one sheet prompt: without this line the sheet comes back as a glossy illustration, with it as a
+#: photograph. It is a default, not a rule: the node's *Medium* field edits it per sheet, and
+#: clearing the field leaves the choice to the model and to the sheet's own description.
+DEFAULT_IMAGE_MEDIUM = IMAGE_MEDIUMS["photo"]
+
+#: Which medium a sheet gets when nobody said: the photographic sentence, because it is the one
+#: that was measured to hold both the likeness and the outfit on a real reference. ``match`` - ask
+#: for the reference's own medium - is offered in the dropdown but is the weaker instruction of the
+#: two: at CFG 1 with 6 steps a one-sentence change moves the whole sample, and in the A/B it lost
+#: the face entirely, so it is a choice rather than a default.
+DEFAULT_IMAGE_MEDIUM_KIND = "photo"
+
+#: Longer than this and the line stops being a medium statement and becomes a second prompt.
+MAX_IMAGE_MEDIUM = 600
+
 #: Sentence used for a reference whose role box was left empty (see
 #: :func:`reference_legend`). Never claims content the user did not describe.
 _KIND_FALLBACK_ROLE = {
@@ -156,6 +266,30 @@ VIEWS: tuple[SheetOption, ...] = (
         "side of the face is visible: looking straight ahead, gaze away from the "
         "camera, no eye contact with the viewer.",
     ),
+    # --- the two sides, as their own framings -----------------------------------
+    # "profile" says "viewed from the side" and leaves WHICH side to the model, so a
+    # turnaround could come back with the same side twice - useless for a RefMod bundle or a
+    # LoRA, where the left and the right of a person are different data. These say which way
+    # the subject faces, in the frame's own terms ("the viewer's left"), because that is the
+    # only unambiguous way to say it.
+    SheetOption(
+        "profile-left",
+        "Full body (90 degrees, facing frame-left)",
+        "Full body in profile at exactly 90 degrees with the subject facing the viewer's "
+        "left: the nose, the chest and the toes all point toward the left edge of the frame, "
+        "and the far arm is hidden behind the near one. " + _FULL_BODY_SHOT + " Head and body "
+        "face the same way - looking straight ahead toward the left edge, gaze away from the "
+        "camera, no eye contact with the viewer.",
+    ),
+    SheetOption(
+        "profile-right",
+        "Full body (90 degrees, facing frame-right)",
+        "Full body in profile at exactly 90 degrees with the subject facing the viewer's "
+        "right: the nose, the chest and the toes all point toward the right edge of the "
+        "frame, and the far arm is hidden behind the near one. " + _FULL_BODY_SHOT + " Head "
+        "and body face the same way - looking straight ahead toward the right edge, gaze away "
+        "from the camera, no eye contact with the viewer.",
+    ),
     SheetOption(
         "back",
         "Full body (from behind)",
@@ -170,10 +304,18 @@ VIEWS: tuple[SheetOption, ...] = (
     SheetOption(
         "three-quarter",
         "Three-quarter (45 degrees)",
-        "Full body turned 45 degrees away from the camera, three-quarter view: the near "
+        "Full body turned 45 degrees toward the viewer's left, three-quarter view: the near "
         "shoulder is closer to the lens, the far shoulder sits behind it, and both eyes "
         "are still visible. " + _FULL_BODY_SHOT + " Both feet are on the ground and "
         "visible.",
+    ),
+    SheetOption(
+        "three-quarter-right",
+        "Three-quarter (45 degrees, facing frame-right)",
+        "Full body turned 45 degrees toward the viewer's right, three-quarter view: the "
+        "subject's left shoulder is nearer the lens and the right one sits behind it, both "
+        "eyes are still visible, and the toes point toward the right edge of the frame. "
+        + _FULL_BODY_SHOT + " Both feet are on the ground and visible.",
     ),
     SheetOption(
         "three-quarter-back",
@@ -190,6 +332,22 @@ VIEWS: tuple[SheetOption, ...] = (
         "Tight close-up of the head in profile at exactly 90 degrees: forehead, nose, "
         "lips, chin, jaw line, ear and the hairline are all inside the frame, gaze level "
         "and away from the camera - head and neck only, not a full body.",
+    ),
+    SheetOption(
+        "face-profile-left",
+        "Head profile (90 degrees, facing frame-left)",
+        "Tight close-up of the head in profile at exactly 90 degrees, facing the viewer's "
+        "left: forehead, nose, lips, chin, jaw line, ear and the hairline are all inside the "
+        "frame, the nose points toward the left edge, gaze level and away from the camera - "
+        "head and neck only, not a full body.",
+    ),
+    SheetOption(
+        "face-profile-right",
+        "Head profile (90 degrees, facing frame-right)",
+        "Tight close-up of the head in profile at exactly 90 degrees, facing the viewer's "
+        "right: forehead, nose, lips, chin, jaw line, ear and the hairline are all inside the "
+        "frame, the nose points toward the right edge, gaze level and away from the camera - "
+        "head and neck only, not a full body.",
     ),
     SheetOption(
         "face-three-quarter",
@@ -311,6 +469,8 @@ FRAMING_DISTANCES: dict[str, str] = {
     # other head shots - NOT with the full-body ``three-quarter`` standing view, which is
     # the same angle from much further away.
     "face-three-quarter": "close",
+    "face-profile-left": "close",
+    "face-profile-right": "close",
     "head-back": "close",
     "eyes": "close",
     "hands": "close",
@@ -332,6 +492,9 @@ FRAMING_DISTANCES: dict[str, str] = {
     "three-quarter": "full",
     "three-quarter-back": "full",
     "profile": "full",
+    "profile-left": "full",
+    "profile-right": "full",
+    "three-quarter-right": "full",
     "back": "full",
     "high-angle": "full",
     "low-angle": "full",
@@ -340,16 +503,22 @@ FRAMING_DISTANCES: dict[str, str] = {
 
 #: Framings that show the whole figure: a pose option belongs in the prompt.
 POSE_FRAMINGS: tuple[str, ...] = (
-    "front", "three-quarter", "profile", "three-quarter-back", "back",
-    "high-angle", "low-angle", "over-shoulder",
+    "front", "three-quarter", "three-quarter-right", "profile", "profile-left",
+    "profile-right", "three-quarter-back", "back", "high-angle", "low-angle", "over-shoulder",
 )
 
 #: Framings where the face is the subject: the expression is always stated. The mouth crop
 #: counts: the expression IS the subject there, which is what a mouth board is for.
-FACE_FRAMINGS: tuple[str, ...] = ("face", "portrait", "portrait-three-quarter", "face-profile", "face-three-quarter", "eyes", "mouth")
+FACE_FRAMINGS: tuple[str, ...] = (
+    "face", "portrait", "portrait-three-quarter", "face-profile", "face-profile-left",
+    "face-profile-right", "face-three-quarter", "eyes", "mouth",
+)
 
 #: Framings seen from the side, where an expression only reads in profile.
-PROFILE_FRAMINGS: tuple[str, ...] = ("profile", "face-profile")
+PROFILE_FRAMINGS: tuple[str, ...] = (
+    "profile", "face-profile", "profile-left", "profile-right",
+    "face-profile-left", "face-profile-right",
+)
 
 #: Framings nobody can see a face in - an expression there would be a lie. The body crops
 #: belong here for the same reason the hands and legs do: there is no mouth in a chest or
@@ -390,7 +559,10 @@ def expression_reads_in_view(option: SheetOption, view: Any) -> str:
 VIEW_VARIANTS: dict[str, str] = {
     "front": "pose",
     "three-quarter": "pose",
+    "three-quarter-right": "pose",
     "profile": "pose",
+    "profile-left": "pose",
+    "profile-right": "pose",
     "three-quarter-back": "pose",
     "back": "pose",
     "high-angle": "pose",
@@ -400,6 +572,8 @@ VIEW_VARIANTS: dict[str, str] = {
     "portrait": "expression",
     "portrait-three-quarter": "expression",
     "face-profile": "expression",
+    "face-profile-left": "expression",
+    "face-profile-right": "expression",
     "face-three-quarter": "expression",
     "eyes": "expression",
     "head-back": "single",
@@ -416,71 +590,108 @@ VIEW_VARIANTS: dict[str, str] = {
 }
 
 
+#: Standing and floor poses, in the same voice as the views: subject first, then where the
+#: weight, the hands and the feet are. Two rules run through all of them, because a pose is
+#: appended to WHATEVER framing the cell is (see ``POSE_FRAMINGS``):
+#:
+#: * **No camera direction.** A pose that says "toward the camera" contradicts a side or a
+#:   back view, and the model resolves the contradiction by turning the body - which is how a
+#:   "walking" back view came back facing the lens. Direction belongs to the view; ``asides``
+#:   carries the handful of poses that genuinely need the subject facing the viewer.
+#: * **Grounded and gender-neutral.** The backdrop is flat and prop-free, so every floor pose
+#:   says what touches the floor (nothing may invent a chair), and no line assumes the
+#:   subject's sex - "lying on her back" was a real line, and it is wrong for half the sheets
+#:   this pack renders.
 POSES: tuple[SheetOption, ...] = (
-    SheetOption("neutral", "Neutral", "Neutral relaxed pose, arms at the sides."),
-    SheetOption("a-pose", "A-pose", "A-pose, arms held out from the body at about 45 degrees."),
-    SheetOption("t-pose", "T-pose", "T-pose, arms held straight out horizontally, legs together."),
+    SheetOption(
+        "neutral",
+        "Neutral",
+        "Standing neutral with the weight even on both feet, arms relaxed at the sides, "
+        "hands open and clear of the body, chin level.",
+    ),
+    SheetOption(
+        "a-pose",
+        "A-pose",
+        "A-pose: standing with the arms held out from the body at about 45 degrees, palms "
+        "facing in, feet shoulder-width apart and flat on the floor.",
+    ),
+    SheetOption(
+        "t-pose",
+        "T-pose",
+        "T-pose: standing with both arms held straight out horizontally from the shoulders, "
+        "palms down, legs together and straight, feet flat on the floor.",
+    ),
     # Every pose below is written to need no furniture: the backdrop is flat and has no
     # props (see _NO_SET), so "sitting on a chair" would make the model invent a chair
     # and put it in the frame.
     SheetOption(
         "sitting",
         "Sitting (on the floor)",
-        "Seated on the floor, legs folded to one side, one hand resting on a thigh, "
-        "back straight and shoulders open.",
+        "Seated on the floor with the legs folded to one side, both hips on the ground, one "
+        "hand resting on a thigh and the other planted beside it, back straight and "
+        "shoulders open.",
     ),
     SheetOption(
         "kneeling",
         "Kneeling",
-        "Kneeling upright: both knees on the floor with the shins flat, thighs "
-        "vertical, back straight, arms relaxed at the sides.",
+        "Kneeling upright on the floor: both knees down with the shins flat, thighs "
+        "vertical, back straight, arms relaxed at the sides, hands open.",
     ),
     SheetOption(
         "crouching",
         "Crouching",
-        "Crouching low on the balls of the feet, knees together, elbows resting on the "
-        "knees, head level.",
+        "Crouching low on the balls of both feet with the heels lifted, knees together, "
+        "elbows resting on the knees, head level.",
     ),
     SheetOption(
         "lying",
         "Lying on the back",
-        "Lying on her back flat on the floor, body in one straight line, arms at the "
-        "sides and toes pointed, head turned to face the camera.",
+        "Lying on the back flat on the floor, the body in one straight line, arms at the "
+        "sides with the palms up, toes pointed, head resting on the floor and the face "
+        "turned upward.",
     ),
     SheetOption(
         "walking",
         "Walking",
-        "Mid-stride, walking toward the camera: one foot forward with the heel landing "
-        "and one back off the ground, arms swinging naturally.",
+        "Mid-stride walking: one foot forward with the heel landing and the other back with "
+        "the toe off the ground, arms swinging naturally in opposition to the legs, weight "
+        "over the leading foot.",
     ),
     SheetOption(
         "contrapposto",
         "Contrapposto",
-        "Weight on one leg with that hip pushed out and the other knee relaxed, "
-        "shoulders tilted the other way, chin level - a relaxed fashion pose.",
+        "Contrapposto: the weight on one leg with that hip pushed out and the other knee "
+        "relaxed, shoulders tilted the other way, chin level, one hand resting on the hip - "
+        "a relaxed fashion pose.",
     ),
     SheetOption(
         "hands-on-hips",
         "Hands on hips",
-        "Standing with both hands on the hips, elbows out and back straight.",
+        "Standing with both hands on the hips, elbows out, back straight, feet hip-width "
+        "apart and flat on the floor.",
     ),
     SheetOption(
         "arms-crossed",
         "Arms crossed",
-        "Standing with the arms folded across the chest, shoulders square, chin level.",
+        "Standing with the arms folded across the chest, shoulders square, chin level, feet "
+        "planted shoulder-width apart.",
     ),
     SheetOption(
         "reach-camera",
         "Reach to camera (POV)",
-        "One arm reaching straight toward the camera with the hand open and closest to "
-        "the lens in the near foreground, slightly out of focus, the rest of the body "
-        "further back - forced perspective, as if offering a hand to the viewer.",
+        "One arm reaching straight toward the viewer with the hand open and closest to the "
+        "lens in the near foreground, slightly out of focus, the rest of the body further "
+        "back - forced perspective, as if offering a hand to the viewer.",
+        # A reach at the lens needs a body that faces it: in a side or a back view the same
+        # line is a contradiction, and the model turns the whole figure around to satisfy it.
+        aside="One arm reaching out ahead of the body with the hand open, the rest of the "
+              "body a step further back.",
     ),
     SheetOption(
         "hair-touch",
         "Hand through hair",
-        "One hand lifted, fingers through the hair, sweeping it back from the face and "
-        "over the ear, elbow raised and shoulder lifted.",
+        "One hand lifted with the fingers through the hair, sweeping it back from the face "
+        "and over the ear, elbow raised and shoulder lifted.",
     ),
 )
 
@@ -997,6 +1208,16 @@ class SheetRenderSpec:
     #: per-cell frames, clips, motion and the frame picker. Off = the classic per-cell pass
     #: (see ``one_pass.py`` vs ``nodes/sheet.py``).
     single_pass: bool = True
+    #: Which renderer draws it (see :data:`ENGINES`). ``video`` samples H3's video+audio model
+    #: through ``MiniMaxH3ReferenceToVideo``. ``image`` samples MiniMax-H3-Image through
+    #: ``MiniMaxH3ImageConditioning``: one still per render (the whole sheet in one pass, or one
+    #: per cell), at the model's native area, with the checkpoint's own recipe (6 steps, CFG 1,
+    #: euler/simple) and pictures only.
+    engine: str = DEFAULT_ENGINE
+    #: The medium the image engine draws in — one sentence of the prompt (see
+    #: :data:`IMAGE_MEDIUMS`). Only the image engine reads it: the video model's medium is
+    #: its own prior, and an empty value means "say nothing and let the model choose".
+    image_medium: str = IMAGE_MEDIUMS[DEFAULT_IMAGE_MEDIUM_KIND]
     #: The resolution control's choice - ``""``, ``"1080p"``, ``"1440p"`` or ``"4k"`` (see
     #: :data:`RESOLUTION_CHOICES`). It records that a size was CHOSEN, which is what lets a
     #: one-pass render be bigger than :data:`ONE_PASS_MAX_PIXELS` without being scaled: the two
@@ -1133,6 +1354,10 @@ class SheetSpec:
                 # saved workflow has to say which of the two it was. Written even at the default
                 # so a workflow that turned it off says so.
                 "singlePass": bool(self.render.single_pass),
+                "engine": str(self.render.engine),
+                # Written even at the default, like the mode above: the medium is part of what a
+                # run was, and a saved workflow that cleared it has to say so.
+                "imageMedium": str(self.render.image_medium),
                 "resolution": str(self.render.resolution),
                 # Round-trips so a run's own preview choice comes back with its settings.
                 "comfyPreview": bool(self.render.comfy_preview),
@@ -1298,11 +1523,13 @@ def has_blur_paint(ref: SheetRef) -> bool:
     return bool(ref.blur_paint)
 
 
-def _parse_refs(raw: Any, warnings: list[str]) -> list[SheetRef]:
+def _parse_refs(
+    raw: Any, warnings: list[str], *, max_pictures: int = MAX_PICTURES
+) -> list[SheetRef]:
     block = raw if isinstance(raw, dict) else {}
     refs: list[SheetRef] = []
     for kind, limit, list_key in (
-        ("picture", MAX_PICTURES, "pictures"),
+        ("picture", max_pictures, "pictures"),
         ("video", MAX_VIDEOS, "videos"),
         ("audio", MAX_AUDIOS, "audios"),
     ):
@@ -1492,6 +1719,56 @@ def _parse_blur_scope(render_raw: dict[str, Any], warnings: list[str]) -> str:
         return value
     warnings.append(f"unknown blur area {value!r}; using {DEFAULT_BLUR_SCOPE}.")
     return DEFAULT_BLUR_SCOPE
+
+
+def _parse_engine(render_raw: dict[str, Any], warnings: list[str]) -> str:
+    """Which renderer draws the sheet, defaulting to the video engine."""
+    value = str(render_raw.get("engine") or DEFAULT_ENGINE).strip().lower()
+    if value in ENGINES:
+        return value
+    warnings.append(f"unknown engine {value!r}; using {DEFAULT_ENGINE}.")
+    return DEFAULT_ENGINE
+
+
+def resolve_image_medium(value: Any) -> str:
+    """A medium *name* from the dropdown, or a sentence typed by hand, as the sentence to use.
+
+    Three shapes reach here, and all of them have to keep working:
+    a preset key (``"anime"``, ``"match"``), the sentence a preset expands to (what older saved
+    payloads carry, because that is what the panel used to write), and anything else - a sentence
+    the user wrote themselves, which is used exactly as written. A blank value means "say
+    nothing".
+    """
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    preset = IMAGE_MEDIUMS.get(text.strip().lower())
+    if preset is not None:
+        return preset
+    for name, sentence in IMAGE_MEDIUMS.items():
+        if sentence and sentence == text:
+            return sentence
+    return text
+
+
+def _parse_image_medium(render_raw: dict[str, Any], warnings: list[str]) -> str:
+    """The image engine's medium line: the payload's wording, or the default.
+
+    A key that is present but blank means "say nothing" - that is how the node's Medium field is
+    cleared - while a key that is absent (a payload written before the field existed) gets the
+    default, which is to match whatever medium the reference itself is in.
+    """
+    if "imageMedium" in render_raw or "image_medium" in render_raw:
+        text = resolve_image_medium(render_raw.get("imageMedium", render_raw.get("image_medium")))
+    else:
+        text = IMAGE_MEDIUMS[DEFAULT_IMAGE_MEDIUM_KIND]
+    if len(text) <= MAX_IMAGE_MEDIUM:
+        return text
+    warnings.append(
+        f"image medium is {len(text)} characters; keeping the first {MAX_IMAGE_MEDIUM} "
+        "(it is one sentence of the prompt, not a second prompt)."
+    )
+    return text[:MAX_IMAGE_MEDIUM].rstrip()
 
 
 def _parse_continuity(render_raw: dict[str, Any], warnings: list[str]) -> str:
@@ -1780,6 +2057,8 @@ def parse_sheet_spec(raw: Any) -> SheetSpec:
             ),
             True,
         ),
+        engine=_parse_engine(render_raw, warnings),
+        image_medium=_parse_image_medium(render_raw, warnings),
         resolution=_parse_resolution(render_raw),
         comfy_preview=_as_bool(
             render_raw.get("comfyPreview", render_raw.get("comfy_preview")), False
@@ -1825,7 +2104,11 @@ def parse_sheet_spec(raw: Any) -> SheetSpec:
         fit=fit,
     )
 
-    refs = _parse_refs(data.get("refs"), warnings)
+    refs = _parse_refs(
+        data.get("refs"),
+        warnings,
+        max_pictures=MAX_PICTURES_IMAGE if render.engine == ENGINE_IMAGE else MAX_PICTURES,
+    )
     cells = _parse_cells(data.get("cells"), render, warnings)
     if not cells:
         warnings.append("No cells in the payload; the node cannot render an empty sheet.")
@@ -2049,6 +2332,8 @@ ATTRIBUTES_HIDDEN_BY_VIEW: dict[str, tuple[str, ...]] = {
     "face": _HEAD_ONLY,
     # The same head, from the side: same ceiling on what the cell can contain.
     "face-profile": _HEAD_ONLY,
+    "face-profile-left": _HEAD_ONLY,
+    "face-profile-right": _HEAD_ONLY,
     # And the same head at 45 degrees: still a head shot, nothing below the collar.
     "face-three-quarter": _HEAD_ONLY,
     "eyes": _HEAD_ONLY,
@@ -2080,7 +2365,11 @@ ATTRIBUTES_HIDDEN_BY_VIEW: dict[str, tuple[str, ...]] = {
 #: reference's dark hair while every view the reference covers kept the braids.
 _HAIR_HOLDS_BY_VIEW: dict[str, str] = {
     "profile": "seen from the side",
+    "profile-left": "seen from the side, the subject facing frame-left",
+    "profile-right": "seen from the side, the subject facing frame-right",
     "face-profile": "seen from the side",
+    "face-profile-left": "seen from the side, the subject facing frame-left",
+    "face-profile-right": "seen from the side, the subject facing frame-right",
     "three-quarter-back": "seen from behind and to one side",
     "back": "seen from behind",
     "head-back": "seen from behind, the back of the head",
@@ -2334,11 +2623,21 @@ def attribution_lines(
                 lines.append(f"{ref.tag} " + ", and ".join(parts) + ".")
 
     clothing_owners = supplied.get("clothing")
-    if clothing_owners and "clothing" not in hidden:
+    if clothing_owners:
+        # NOT gated on ``hidden`` any more. A head-only framing hides "clothing" - and that
+        # used to drop the outfit sentence from exactly the cells that drift most: the face
+        # close-up (bare shoulders) and the view from behind (no top at all). The frame shows
+        # a collar and a shoulder; the sentence is what keeps them the reference's clothes.
         lines.append(
             "Wear the clothing exactly as in the reference: the same garment, fully "
             "dressed - nothing removed, opened, shortened or swapped for another top."
         )
+        if "clothing" in hidden:
+            lines.append(
+                "This framing crops the body to the head and shoulders: the collar, the "
+                "shoulders and whatever else of the outfit the frame shows are the same "
+                "garments as in the reference, not bare skin."
+            )
         # The outfit leak in the other direction: the identity picture is usually a whole
         # person wearing something, and a reference has no per-picture weight - so the
         # sheet kept coming out in the CLOTHES OF THE FACE PICTURE even with "the clothing
@@ -2351,6 +2650,24 @@ def attribution_lines(
                 f"{clothing_owners[0].tag}, worn exactly as it is there - do not carry over the "
                 f"neckline, the cut, the length, the fabric or the colours of what the person "
                 f"in {identity.tag} is wearing, and do not mix the two garments."
+            )
+    elif refs:
+        # No reference claims the clothing (the common case: a photo dropped in with no role),
+        # so nothing above says the outfit must stay. Without this the outfit was the ONE thing
+        # the prompt never mentioned - in a per-cell image-engine sheet each cell invented its
+        # own clothes, a close-up undressed the subject and a back view came out topless, while
+        # the hair stayed put because its sentence is unconditional. Same job, same shape.
+        target = identity_reference(refs) or refs[0]
+        lines.append(
+            f"Wear the same clothes as {target.tag} in every image: the same garments, the same "
+            "colours, the same cut, the same fabric and the same accessories, worn the same way - "
+            "nothing added, removed, opened, shortened or swapped for something else."
+        )
+        if "clothing" in hidden:
+            lines.append(
+                "This framing crops the body to the head and shoulders: the collar, the "
+                f"shoulders and whatever else of the outfit the frame shows are {target.tag}'s "
+                "clothes, not bare skin."
             )
     if "hair" in supplied and "hair" not in hidden:
         lines.append("Keep the hair exactly as in the reference: no added headwear or extra accessories.")
@@ -2519,6 +2836,30 @@ def reference_supplies_outfit(refs: Sequence[SheetRef]) -> bool:
     chained turnarounds had.
     """
     return any("clothing" in reference_attributes(ref.role) for ref in refs)
+
+
+def missing_outfit_note(spec: SheetSpec) -> str:
+    """The report's note when nothing in the run says what the person is wearing.
+
+    A reference with an empty role reads as "character reference image", which maps to the
+    likeness, not the clothes - and a head-and-shoulders photo cannot supply an outfit either
+    way, because everything below the collar is out of shot. The sheet still renders (the
+    prompt pins the outfit it IS shown), but the difference between "the clothes drifted" and
+    "the clothes were never specified" is worth one line in the report.
+    """
+    bodies = [cell for cell in spec.cells if cell.enabled and cell.view in POSE_FRAMINGS]
+    if not bodies:
+        return ""
+    wired = [ref for ref in spec.refs if ref.enabled and ref.kind in ("picture", "video")]
+    if not wired or reference_supplies_outfit(wired):
+        return ""
+    return (
+        "Outfit: no reference names the clothing, so what the person wears is only what a "
+        "picture happens to show - a head-and-shoulders reference cannot dress the full-body "
+        "panels, and a per-cell run invents the rest once per cell. Name it in a picture's role "
+        "('body and clothes'), add a full-body picture, or render one-pass so the panels share "
+        "one sampling context."
+    )
 
 
 def continuity_plan(
@@ -2794,6 +3135,28 @@ def reference_background_clause(spec: SheetSpec, reference: SheetRef) -> str:
     )
 
 
+#: The light, stated once and used by both passes.
+#:
+#: Two things are being asked for at the same time, and only one of them is about the backdrop:
+#: a **soft key on the face** (so the head reads as a solid, the form survives, and an adapter or
+#: a RefMod bundle is not taught "flat frontal light, always") and a **clean, shadow-free
+#: backdrop** (a cast shadow on the seamless reads as a studio wall, and it fights the compositing
+#: the sheet is for). The direction is pinned as well: a per-cell sheet is one render per cell, so
+#: without a stated direction each panel picks its own - a sheet whose light flips between panels
+#: is worse training data than one lit flat, because it teaches that light is random.
+LIGHT_CLAUSE = (
+    "One soft key light from the upper front-left of the frame, the same direction in every "
+    "panel: gentle shading down the right side of the face and under the jaw, with detail still "
+    "visible in the shadow, a soft catchlight in the eyes, no hard-edged or second light, and no "
+    "cast shadow on the backdrop."
+)
+
+
+def light_clause() -> str:
+    """The light sentence (see :data:`LIGHT_CLAUSE`)."""
+    return LIGHT_CLAUSE
+
+
 def background_clause(spec: SheetSpec) -> str:
     """What the model is told to put behind the figure, as a noun phrase.
 
@@ -2991,7 +3354,14 @@ def cell_shot_lines(
     # it is still honoured when the user picked something other than neutral, so
     # unusual combinations (an angry full body, an A-pose close-up) survive.
     if cell.view in POSE_FRAMINGS or cell.pose != "neutral":
-        lines.append(cell.pose_option.prompt)
+        # A pose that needs the subject facing the viewer (a reach at the lens) reads as a
+        # contradiction in a side or back view, and the model resolves it by turning the body -
+        # the same failure the expressions have, so it is answered the same way: the option's
+        # ``aside`` is the version of the pose that framing can hold.
+        option = cell.pose_option
+        lines.append(
+            option.aside if (option.aside and cell.view in NO_EYE_CONTACT_VIEWS) else option.prompt
+        )
     if cell.view in FACE_FRAMINGS:
         lines.append(cell.expression_option.prompt)
     elif cell.view not in NO_FACE_FRAMINGS and cell.expression != "neutral":
@@ -3025,7 +3395,8 @@ def cell_closing_lines(
     if spec.negative_prompt.strip():
         lines.append(f"Do not include: {spec.negative_prompt.strip()}.")
     lines.append(
-        f"Single person against {background_clause(spec)}, no text, no watermark, no extra people."
+        f"Single person against {background_clause(spec)}, no text, no watermark, no extra people. "
+        f"{light_clause()}"
     )
     # Last line before the sampler: restate which reference owns the likeness. Cheap
     # to add and the position that carries the most weight.
@@ -3033,6 +3404,19 @@ def cell_closing_lines(
     if reminder:
         lines.append(reminder)
     return lines
+
+
+def medium_clause(spec: SheetSpec) -> str:
+    """The medium line for this sheet, or ``""`` when there is nothing to say.
+
+    Only the image engine has one (see :data:`IMAGE_MEDIUMS`): the video model's medium is
+    its own prior, and the pack never had to name it. Both the per-cell and the one-pass prompt
+    put it right after the global description - the block that carries the identity, where a
+    caption states what the picture IS before it says what is in it.
+    """
+    if str(spec.render.engine) != ENGINE_IMAGE:
+        return ""
+    return str(spec.render.image_medium or "").strip()
 
 
 def build_cell_prompt(spec: SheetSpec, cell: SheetCell, *, refs: list[SheetRef] | None = None) -> str:
@@ -3047,6 +3431,9 @@ def build_cell_prompt(spec: SheetSpec, cell: SheetCell, *, refs: list[SheetRef] 
     lines: list[str] = []
     if spec.global_prompt.strip():
         lines.append(spec.global_prompt.strip())
+    medium = medium_clause(spec)
+    if medium:
+        lines.append(medium)
 
     legend = reference_legend(spec, refs=refs, hidden=attributes_hidden_by(cell.view))
     if legend:
@@ -3067,6 +3454,7 @@ def build_sheet_prompt(
     size: tuple[int, int] | None = None,
     rects: Sequence[tuple[int, int, int, int]] | None = None,
     refs: list[SheetRef] | None = None,
+    engine: str = ENGINE_VIDEO,
 ) -> str:
     """The whole sheet as ONE prompt - what the draft pass samples (``draft_sheet.py``).
 
@@ -3086,7 +3474,11 @@ def build_sheet_prompt(
     if not panels:
         return ""
     source = refs if refs is not None else spec.refs
-    wired = [ref for ref in source if ref.enabled and ref.kind in ("picture", "video")]
+    # The image engine takes pictures only: its conditioning node has no video or audio
+    # inputs, and a tag it cannot wire would number the pictures wrong - so the legend and
+    # every ownership sentence are built from the pictures alone.
+    kinds = ("picture",) if engine == ENGINE_IMAGE else ("picture", "video")
+    wired = [ref for ref in source if ref.enabled and ref.kind in kinds]
     hidden = attributes_hidden_by_all(panels)
 
     # H3's own prompt shape (subject_definitions / summary / retention_analysis /
@@ -3098,6 +3490,9 @@ def build_sheet_prompt(
     lines: list[str] = []
     if spec.global_prompt.strip():
         lines.append(spec.global_prompt.strip())
+    medium = medium_clause(spec)
+    if medium:
+        lines.append(medium)
 
     legend = reference_legend(spec, refs=wired or None, hidden=hidden)
     if legend:
@@ -3134,17 +3529,25 @@ def build_sheet_prompt(
 
     layout = [
         f"A single character reference sheet of one person: "
-        f"{sheet_arrangement(spec, panels, rects)}, all on {background_clause(spec)}."
+        f"{sheet_arrangement(spec, panels, rects)}, all on {background_clause(spec)}. "
+        f"{light_clause()}"
     ]
     if size:
         layout.append(f"The whole image is {int(size[0])}x{int(size[1])} pixels.")
     # H3 renders a clip: without this line the frames can drift into a turn or a pan, which is
-    # how a sheet loses panels between frame 0 and frame 4.
-    layout.append(
-        "The finished sheet is already complete in the first frame and stays completely "
-        "unchanged to the last frame - one still image, no motion, no camera movement, no "
-        "morphing or transition between the panels."
-    )
+    # how a sheet loses panels between frame 0 and frame 4. The image engine has no frames at
+    # all, so it is told the same thing in the terms its own prompt vocabulary uses.
+    if engine == ENGINE_IMAGE:
+        layout.append(
+            "The finished sheet is one still image, rendered in a single pass: no motion, no "
+            "camera movement, no morphing or transition between the panels, and no video frames."
+        )
+    else:
+        layout.append(
+            "The finished sheet is already complete in the first frame and stays completely "
+            "unchanged to the last frame - one still image, no motion, no camera movement, no "
+            "morphing or transition between the panels."
+        )
     for position, cell in enumerate(panels, start=1):
         shot = cell_shot_lines(spec, cell, refs=wired or None)
         if cell.extra_prompt.strip():
@@ -3173,12 +3576,15 @@ def build_sheet_prompt(
     lines.append("detailed_description:\n" + "\n".join(layout))
 
     # A sheet is a still image: H3 decodes audio in the same pass, and naming the audio branch
-    # keeps it from spending the render on speech or music nobody asked for.
-    lines.append(
-        "overall_soundscape:\nNone. The sheet is a still image - no speech, no vocalisation, "
-        "no ambience, no sound effects."
-    )
-    lines.append("non_diegetic_music:\nNone.")
+    # keeps it from spending the render on speech or music nobody asked for. H3-Image has no
+    # audio branch at all, so the blocks are left out rather than describing something the
+    # model cannot draw.
+    if engine != ENGINE_IMAGE:
+        lines.append(
+            "overall_soundscape:\nNone. The sheet is a still image - no speech, no vocalisation, "
+            "no ambience, no sound effects."
+        )
+        lines.append("non_diegetic_music:\nNone.")
     return "\n\n".join(lines)
 
 
@@ -3235,6 +3641,7 @@ __all__ = [
     "attributes_hidden_by_all",
     "build_cell_prompt",
     "build_sheet_prompt",
+    "medium_clause",
     "cell_closing_lines",
     "cell_shot_lines",
     "ONE_PASS_ALIGN",
@@ -3246,6 +3653,8 @@ __all__ = [
     "RESOLUTION_LABELS",
     "panel_box",
     "sheet_arrangement",
+    "LIGHT_CLAUSE",
+    "light_clause",
     "POSE_FRAMINGS",
     "FACE_FRAMINGS",
     "PROFILE_FRAMINGS",
@@ -3266,7 +3675,16 @@ __all__ = [
     "DEFAULT_CELL_ASPECT",
     "DEFAULT_CELL_CONTINUITY",
     "DEFAULT_CONTINUITY",
+    "DEFAULT_ENGINE",
+    "DEFAULT_IMAGE_MEDIUM",
+    "DEFAULT_IMAGE_MEDIUM_KIND",
+    "IMAGE_MEDIUMS",
+    "IMAGE_MEDIUM_LABELS",
+    "resolve_image_medium",
     "DEFAULT_REF_SCOPE",
+    "ENGINES",
+    "ENGINE_IMAGE",
+    "ENGINE_VIDEO",
     "REF_SCOPES",
     "DEFAULT_CELL_FRAMES",
     "DEFAULT_SHORT_EDGE",
@@ -3281,6 +3699,8 @@ __all__ = [
     "MAX_CELLS",
     "MAX_CELL_FRAMES",
     "MAX_PICTURES",
+    "MAX_IMAGE_MEDIUM",
+    "MAX_PICTURES_IMAGE",
     "MAX_VIDEOS",
     "MIN_CELL_FRAMES",
     "PICKS",
@@ -3306,6 +3726,7 @@ __all__ = [
     "cell_references",
     "continuation_keeps_scale",
     "reference_supplies_outfit",
+    "missing_outfit_note",
     "continuity_plan",
     "continuity_settle",
     "describe_background",

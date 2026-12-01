@@ -78,6 +78,15 @@ KNOB_LAYOUT: tuple[dict[str, Any], ...] = (
     # with the sheet's own settings because it decides what the sheet costs and what it is.
     {"name": "single_pass", "label": "One-pass sheet", "group": "Sheet", "row": 2,
      "hint": "one H3 render for the whole sheet; off = per-cell renders"},
+    # Which model draws it. Next to the mode because the engine is a different renderer.
+    {"name": "engine", "label": "Engine", "group": "Sheet", "row": 3,
+     "hint": "image = MiniMax-H3-Image stills; video = H3 ref2va"},
+    # What the image engine draws IN. The video model needs no such line; H3-Image takes the
+    # medium from the prompt, and with nothing said it paints a reference photo as an
+    # illustration. Same row as the engine, because it belongs to that switch.
+    {"name": "image_medium", "label": "Medium (image engine)", "group": "Sheet", "row": 3,
+     "span": 2, "multiline": True, "kind": "medium",
+     "hint": "pick one, or type your own sentence; clear it to let the model choose"},
     # Per-cell extras.
     {"name": "continuity", "label": "Continuation", "group": "Cells", "row": 0},
     {"name": "export_video", "label": "Export clips", "group": "Cells", "row": 0},
@@ -179,14 +188,32 @@ def _knob(
         "hint": str(described.get("hint") or ""),
         "span": int(described.get("span") or 1),
         "row": int(described.get("row") or 0),
-        "kind": _kind_of(type_name),
+        # A knob may say what it needs beyond its type (the medium is a dropdown with a free-text
+        # box behind it, which is neither a plain string nor a plain choice).
+        "kind": str(described.get("kind") or _kind_of(type_name)),
         "default": meta.get("default"),
         "min": meta.get("min"),
         "max": meta.get("max"),
         "step": meta.get("step"),
         "options": [str(option) for option in (meta.get("options") or [])],
+        # A sentence, not a word: the panel draws a textarea for it (see h3sheet_core.knobField).
+        "multiline": bool(meta.get("multiline")),
+        # The named mediums a `kind: medium` knob offers, exactly as the prompt uses them, so the
+        # panel can fill the box with the sentence a pick stands for - and can show which preset
+        # the current sentence came from, or "Custom" when it came from nowhere.
+        "presets": _medium_presets() if str(described.get("kind") or "") == "medium" else [],
         "frontend": bool(frontend),
     }
+
+
+def _medium_presets() -> list[dict[str, str]]:
+    """``[{name, label, text}]`` for the medium dropdown, from the prompt's own table."""
+    from .sheet_spec import IMAGE_MEDIUMS, IMAGE_MEDIUM_LABELS
+
+    return [
+        {"name": name, "label": IMAGE_MEDIUM_LABELS.get(name, name), "text": text}
+        for name, text in IMAGE_MEDIUMS.items()
+    ]
 
 
 def _kind_of(type_name: str) -> str:

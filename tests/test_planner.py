@@ -25,7 +25,7 @@ def _spec(**overrides):
             "videos": [{"videoFile": "cloth.mp4", "role": "clothing and body"}],
             "audios": [{"audioFile": "voice.wav", "role": "voice"}],
         },
-        "render": {"framesPerCell": 5, "seed": 100},
+        "render": {"framesPerCell": 5, "seed": 100, "engine": "video"},
         "cells": [
             {"id": "hero", "view": "portrait", "expression": "smile"},
             {"id": "front", "view": "front", "pose": "t-pose", "frames": 22, "seed": 777},
@@ -134,7 +134,11 @@ def test_disabled_references_are_not_wired():
 
 
 def test_reference_limits_still_apply_to_the_wiring():
-    spec = ss.parse_sheet_spec({"refs": {"pictures": [{"imageFile": f"{i}.png"} for i in range(12)]}})
+    # the video node's autogrow caps at 9; the image engine's at 16 (MAX_PICTURES_IMAGE)
+    spec = ss.parse_sheet_spec({
+        "refs": {"pictures": [{"imageFile": f"{i}.png"} for i in range(12)]},
+        "render": {"engine": "video"},
+    })
     assert len(pl.reference_plan(spec)["pictures"]) == ss.MAX_PICTURES
 
 

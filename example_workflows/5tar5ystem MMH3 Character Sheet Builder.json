@@ -226,6 +226,11 @@
           "name": "clip",
           "type": "CLIP",
           "link": 2
+        },
+        {
+          "name": "image_vae",
+          "type": "VAE",
+          "link": null
         }
       ],
       "outputs": [
@@ -282,7 +287,9 @@
         "per framing",
         "auto",
         true,
-        true
+        true,
+        "video",
+        "A real photograph: photorealistic, natural skin with visible pore-level texture and fine hair detail, photographic lighting, camera-captured realism, editorial portrait photography, sharp photographic detail."
       ],
       "widgets_values_named": {
         "h3_character_sheet_ui": "",

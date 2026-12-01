@@ -450,6 +450,7 @@ def test_the_sheet_graph_attaches_the_preview_before_every_cell():
     shift = text.find('"MiniMaxH3SigmaShift"')
     assert call != -1 and shift != -1 and call < shift
     assert re.search(r"if live_preview or not comfy_preview:", text)
+    assert re.search(r"still=image_engine", text), "the image engine streams its still too"
     assert re.search(r"stream=live_preview,", text) and re.search(r"mute=not comfy_preview,", text)
     assert re.search(r"live_preview=bool\(spec\.render\.live_preview\)", text), (
         "execute must pass the payload switch through"

@@ -30,13 +30,18 @@ export const VIEWS = [
     ["portrait-three-quarter", "Portrait 3/4"],
     ["front", "Full body front"],
     ["profile", "Full body side"],
+    ["profile-left", "Side, facing left"],
+    ["profile-right", "Side, facing right"],
     ["back", "Full body back"],
     ["three-quarter", "3/4 front"],
+    ["three-quarter-right", "3/4 facing right"],
     ["three-quarter-back", "3/4 back"],
     ["high-angle", "Full body high angle"],
     ["low-angle", "Full body low angle"],
     ["over-shoulder", "Over the shoulder"],
     ["face-profile", "Head profile"],
+    ["face-profile-left", "Head profile, left"],
+    ["face-profile-right", "Head profile, right"],
     ["face-three-quarter", "Head 3/4"],
     ["head-back", "Back of head"],
     ["hands", "Hands"],
@@ -348,6 +353,8 @@ export const FRAMING_DISTANCES = {
     face: "close",
     "face-profile": "close",
     "face-three-quarter": "close",
+    "face-profile-left": "close",
+    "face-profile-right": "close",
     "head-back": "close",
     eyes: "close",
     hands: "close",
@@ -361,8 +368,11 @@ export const FRAMING_DISTANCES = {
     "portrait-three-quarter": "medium",
     front: "full",
     "three-quarter": "full",
+    "three-quarter-right": "full",
     "three-quarter-back": "full",
     profile: "full",
+    "profile-left": "full",
+    "profile-right": "full",
     back: "full",
     "high-angle": "full",
     "low-angle": "full",
@@ -436,7 +446,7 @@ export const KNOB_COLUMNS = 3;
  * build makes that a glance instead of an investigation; a test keeps it in step with the
  * import, so bumping one without the other fails the suite rather than confusing a user.
  */
-export const PANEL_BUILD = "h3sheet_v91";
+export const PANEL_BUILD = "h3sheet_v96";
 
 /**
  * The pack's own sample render, shown in a fresh node's reference canvas (see canvasCard).
@@ -991,6 +1001,15 @@ export function enforcePreviewCaps(node, mode, { skip = [] } = {}) {
  * spend in three columns instead. Default: yes - the Settings tab shows every knob,
  * with the same values, and the toggle in that tab brings the rows back.
  */
+//: How big the reference thumbnails draw, as a multiplier on the fitted tile height. A view
+//: preference, like the preview sizes - it never touches the render.
+export const REF_THUMB_SIZES = { s: 0.72, m: 1, l: 1.34 };
+
+export function refThumb(state) {
+    const value = String(state?.refThumb || "").toLowerCase();
+    return REF_THUMB_SIZES[value] ? value : "m";
+}
+
 export function compactKnobs(state) {
     return state?.compactKnobs !== false;
 }
@@ -1368,13 +1387,18 @@ export const VIEW_MARKS = {
     "portrait-three-quarter": "mk-bust-three-quarter",
     front: "mk-figure",
     profile: "mk-figure-side",
+    "profile-left": "mk-figure-side",
+    "profile-right": "mk-figure-side",
     back: "mk-figure-back",
     "three-quarter": "mk-figure",
+    "three-quarter-right": "mk-figure",
     "three-quarter-back": "mk-figure-back",
     "high-angle": "mk-figure",
     "low-angle": "mk-figure",
     "over-shoulder": "mk-figure-back",
     "face-profile": "mk-head-side",
+    "face-profile-left": "mk-head-side",
+    "face-profile-right": "mk-head-side",
     "face-three-quarter": "mk-head-three-quarter",
     "head-back": "mk-head-back",
     hands: "mk-hands",
@@ -1768,7 +1792,7 @@ export const PANEL_CSS = `
 .mmx-tile.is-drag { opacity: .45; }
 .mmx-tile--add { border-style: dashed; background: transparent; color: var(--mmx-muted); }
 .mmx-tile--add:hover { border-color: var(--mmx-accent); color: var(--mmx-fg); }
-.mmx-tile--add-empty { aspect-ratio: 16 / 6; }
+.mmx-tile--add-empty { aspect-ratio: auto; }
 .mmx-tile--add .mmx-tile__note { color: var(--mmx-muted); }
 .mmx-tile--add .mmx-tile__note span { max-width: 100%; }
 .mmx-tile__thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
@@ -1901,6 +1925,31 @@ button.mmx-badge:hover { border-color: var(--mmx-tick); }
   background: var(--mmx-accent); border-color: var(--mmx-accent); color: var(--mmx-accent-ink);
 }
 .mmx-resolutions .mmx-chip.is-active:hover { border-color: var(--mmx-accent); }
+/* The engine switch in the header: two exclusive chips between the panel's name and what it
+   will draw. Filled when active, like the resolution chips, because it is the same kind of
+   decision - and the title's own neighbour, because it changes what the node can do at all. */
+.mmx-engine { display: inline-flex; gap: 3px; align-items: center; }
+/* The medium knob: a named-medium dropdown over the sentence it stands for. */
+.mmx-medium { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.mmx-medium__head { display: flex; align-items: baseline; gap: 6px; }
+/* Thumbnail size chips in the references head: three states, one click apart. */
+.mmx-thumbsize { display: inline-flex; gap: 3px; align-items: center; }
+.mmx-thumbsize__chip {
+  padding: 2px 7px; font-size: 10px; font-weight: 600; cursor: pointer; opacity: 0.72;
+}
+.mmx-thumbsize__chip:hover { opacity: 1; }
+.mmx-thumbsize__chip.is-active { opacity: 1; font-weight: 700; }
+.mmx-medium__note { font-size: 10px; }
+.mmx-medium__text { min-height: 34px; resize: vertical; }
+.mmx-engine__chip {
+  flex: 0 0 auto; min-width: 0; padding: 3px 10px; font-size: 11px; cursor: pointer;
+  opacity: 0.72;
+}
+.mmx-engine__chip:hover { opacity: 1; border-color: var(--mmx-accent); }
+.mmx-engine__chip.is-active {
+  opacity: 1; background: var(--mmx-accent); border-color: var(--mmx-accent);
+  color: var(--mmx-accent-ink); font-weight: 600;
+}
 .mmx-presets { flex-direction: column; align-items: stretch; gap: 6px; }
 .mmx-resolutions { align-items: center; }
 /* A size is a card carrying its own numbers (proposal B), not a word you have to hover to
@@ -2493,6 +2542,8 @@ export function readState(payload) {
         panelPreview: panelPreview({ panelPreview: data?.ui?.panelPreview }),
         // Whether the panel polls the sheet folder on its own (off by default).
         autoRefresh: autoRefresh({ autoRefresh: data?.ui?.autoRefresh }),
+        // How big the reference thumbnails draw on the main tab (a view preference).
+        refThumb: refThumb({ refThumb: data?.ui?.refThumb }),
         // Which sheet of a SUITE run the panel is showing (see selectBoard). A view preference
         // rather than a render setting, like the preview sizes - but it has to round-trip, or a
         // reopened workflow would silently go back to the run folder and show nothing.
@@ -2563,6 +2614,7 @@ export function toPayload(state) {
         autoRefresh: autoRefresh(state),
         suiteBoard: String(state.suiteBoard || ""),
         followBoard: followBoard(state),
+        refThumb: refThumb(state),
     };
     // The sheet's own LoRA stack (the LoRAs tab). Written only when there is one: a payload that
     // says "loras: []" and one that says nothing mean the same thing, and the shorter one is
@@ -2953,6 +3005,83 @@ export function buildSheetInterface({ state, hooks = {} }) {
     sprite.innerHTML = GLYPH_SPRITE;
     container.append(styleTag, sprite);
 
+    // ------------------------------------------------------ engine switch
+    // The renderer is the one choice that decides what the node can even do - stills vs clips,
+    // pictures-only vs video/audio references, image_vae required - so it lives on the main
+    // screen instead of a row inside Settings. It writes the node's own `engine` widget (the
+    // Settings grid keeps its field, exactly like the resolution chips keep theirs).
+    const engineSwitch = element("div", { className: "mmx-engine" });
+    engineSwitch.setAttribute("role", "group");
+    engineSwitch.setAttribute("aria-label", "Render engine");
+    const engineButtons = new Map();
+    const ENGINE_LABELS = { video: "Video", image: "Image" };
+    const ENGINE_TITLES = {
+        video: "H3 ref2va: clips, generated audio, video and audio references, one render per "
+            + "cell or one for the whole sheet.",
+        image: "MiniMax-H3-Image: one 16 MP still per render at 6 steps, up to 16 pictures, no "
+            + "clips and no audio. Needs a VAE on the image_vae socket.",
+    };
+    function engineChoices() {
+        const knob = knobGroups.flatMap((group) => group.knobs).find((entry) => entry.name === "engine");
+        const options = Array.isArray(knob?.options) && knob.options.length
+            ? knob.options.map((option) => String(option))
+            : ["video", "image"];
+        return options.map((value) => ({ value, label: ENGINE_LABELS[value] || value }));
+    }
+    function engineNow() {
+        const value = String(state.knobValues?.engine ?? "").trim().toLowerCase();
+        if (ENGINE_LABELS[value]) return value;
+        // Before the node has been read (or for a payload with no engine), follow the schema:
+        // whichever engine the node declares as its default is the one the switch starts on.
+        const knob = knobGroups.flatMap((group) => group.knobs).find((entry) => entry.name === "engine");
+        const declared = String(knob?.default ?? "image").trim().toLowerCase();
+        return ENGINE_LABELS[declared] ? declared : "image";
+    }
+    function renderEngineSwitch() {
+        const choices = engineChoices();
+        const wanted = choices.map((choice) => choice.value).join(",");
+        if ([...engineButtons.keys()].join(",") !== wanted) {
+            engineButtons.clear();
+            engineSwitch.replaceChildren();
+            for (const choice of choices) {
+                const chip = element("button", {
+                    type: "button",
+                    className: "mmx-chip mmx-engine__chip",
+                    textContent: choice.label,
+                });
+                chip.dataset.engine = choice.value;
+                chip.title = ENGINE_TITLES[choice.value] || `Render with ${choice.value}`;
+                chip.addEventListener("click", () => applyEngine(choice.value));
+                engineButtons.set(choice.value, chip);
+                engineSwitch.append(chip);
+            }
+        }
+        const active = engineNow();
+        for (const [value, chip] of engineButtons) {
+            chip.classList.toggle("is-active", value === active);
+            chip.setAttribute("aria-pressed", value === active ? "true" : "false");
+        }
+    }
+    async function applyEngine(choice) {
+        const value = String(choice || "").trim().toLowerCase();
+        if (!ENGINE_LABELS[value] || value === engineNow()) return;
+        state.knobValues = { ...(state.knobValues || {}), engine: value };
+        try {
+            await hooks.applyWidgets?.({ engine: value });
+        } catch (error) {
+            notify(`engine partly applied: ${error.message}`);
+        }
+        // The Settings grid draws this same knob, so it has to re-read it or the panel would
+        // show an engine the render is not using.
+        syncSettings();
+        persist();
+        renderEngineSwitch();
+        await refreshPlan();
+        notify(value === "image"
+            ? "engine: image - MiniMax-H3-Image stills; wire image_vae, and clips/audio go away"
+            : "engine: video - H3 ref2va; clips, audio and video references are back");
+    }
+
     // ------------------------------------------------------------- header
     // One line, two facts: the title on the left, and on the right what will be drawn and at
     // what size - the sentence proposal B's header carries instead of a wall of prose.
@@ -2973,6 +3102,7 @@ export function buildSheetInterface({ state, hooks = {} }) {
             title: `Panel build ${PANEL_BUILD} — if this is older than the pack on disk, reload`
                 + " the page (Ctrl+Shift+R): a tab keeps the module it loaded first.",
         }),
+        engineSwitch,
         element("span", { className: "mmx-spacer" }),
         headerStatus,
     );
@@ -4087,6 +4217,8 @@ export function buildSheetInterface({ state, hooks = {} }) {
     // which reads them from the node schema: the panel cannot offer a value the node
     // would reject.
     let knobGroups = [];
+    //: Host for the main tab's medium field (built by ``promptCard``, drawn by ``renderMediumField``).
+    let mediumHost = null;
     // How many columns the knob grid draws. The backend owns the number (``knobs.py``
     // KNOB_COLUMNS, sent with the list) because the rows are laid out against it.
     let knobColumns = KNOB_COLUMNS;
@@ -4182,6 +4314,12 @@ export function buildSheetInterface({ state, hooks = {} }) {
             const value = knobValue(knob, raw);
             state.knobValues = { ...(state.knobValues || {}), [knob.name]: value };
             hooks.applyWidgets?.({ [knob.name]: value });
+            // Two knobs are drawn twice (the engine and the medium are on the main tab as well),
+            // so a change here has to reach that copy - no re-read of the node, just a redraw.
+            if (knob.name === "engine" || knob.name === "image_medium") {
+                renderEngineSwitch();
+                renderMediumField();
+            }
             notify(`${knob.label || knob.name}: ${value === true ? "on" : value === false ? "off" : value}`);
         };
         let control = null;
@@ -4198,6 +4336,43 @@ export function buildSheetInterface({ state, hooks = {} }) {
                 label.title = knob.hint;
             }
             return { label, control };
+        } else if (knob.kind === "medium" && Array.isArray(knob.presets) && knob.presets.length) {
+            // A dropdown of named mediums over a box you can type in: the pick fills the box with
+            // the sentence that medium stands for, and a sentence that matches no preset reads as
+            // Custom. One value reaches the node either way - the sentence itself.
+            const select = element("select", { className: "mmx-select mmx-medium__pick" });
+            const preset = (text) => knob.presets.find((entry) => entry.text === String(text ?? ""));
+            const options = [
+                ...knob.presets.map((entry) => ({ value: entry.name, label: entry.label })),
+                { value: "custom", label: "Custom…" },
+            ];
+            for (const option of options) {
+                select.append(element("option", { value: option.value, textContent: option.label }));
+            }
+            const box = element("textarea", { className: "mmx-input mmx-medium__text", rows: "2" });
+            box.value = knob.value == null ? "" : String(knob.value);
+            const syncPick = () => {
+                const match = preset(box.value);
+                select.value = match ? match.name : "custom";
+            };
+            select.addEventListener("change", () => {
+                const picked = knob.presets.find((entry) => entry.name === select.value);
+                if (!picked) {
+                    box.focus();
+                    return; // Custom…: keep what is typed, let the box commit it
+                }
+                box.value = picked.text;
+                commit(picked.text);
+            });
+            box.addEventListener("change", () => {
+                syncPick();
+                commit(box.value);
+            });
+            syncPick();
+            const wrap = element("div", { className: "mmx-medium" }, {}, [select, box]);
+            label.append(wrap);
+            if (knob.hint) wrap.title = knob.hint;
+            return { label, control: box };
         } else if (knob.kind === "select" && Array.isArray(knob.options) && knob.options.length) {
             const select = element("select", { className: "mmx-select" });
             for (const choice of knob.options) {
@@ -4208,7 +4383,11 @@ export function buildSheetInterface({ state, hooks = {} }) {
             select.addEventListener("change", () => commit(select.value));
             control = select;
         } else {
-            const input = element("input", { className: "mmx-input" });
+            // A knob whose value is a sentence (the image engine's medium) is a textarea: a
+            // one-line box hides all but its first clause.
+            const input = knob.kind !== "number" && knob.multiline
+                ? element("textarea", { className: "mmx-input", rows: "2" })
+                : element("input", { className: "mmx-input" });
             if (knob.kind === "number") {
                 input.type = "number";
                 if (Number.isFinite(knob.min)) input.min = String(knob.min);
@@ -4328,6 +4507,8 @@ export function buildSheetInterface({ state, hooks = {} }) {
         renderSettings();
         // The chips read the node's own sizes, so a size typed in this grid turns them to Custom.
         renderResolutions();
+        renderEngineSwitch();
+        renderMediumField();
         return state.knobValues;
     }
 
@@ -5922,6 +6103,74 @@ export function buildSheetInterface({ state, hooks = {} }) {
         return wrap;
     }
 
+    // ------------------------------------------------------- medium field
+    /**
+     * The medium statement, on the main tab where the other prompt fields are.
+     *
+     * It is the SAME node widget the Settings grid draws (`image_medium`), so there is one value
+     * and two places to set it: a dropdown of named mediums over a box holding the sentence that
+     * reaches the prompt. A preset fills the box; anything typed is used as written, which is how
+     * a medium of your own is added. CommonMark: the field renders once the node's knob list
+     * arrives (it carries the presets), then again whenever the knob changes.
+     */
+    function mediumKnob() {
+        return knobGroups.flatMap((group) => group.knobs).find((entry) => entry.name === "image_medium");
+    }
+
+    async function commitMedium(text) {
+        const value = String(text ?? "");
+        state.knobValues = { ...(state.knobValues || {}), image_medium: value };
+        try {
+            await hooks.applyWidgets?.({ image_medium: value });
+        } catch (error) {
+            notify(`medium partly applied: ${error.message}`);
+        }
+        persist();
+        syncSettings();
+        notify(value ? `medium: ${value.split(".")[0]}` : "medium: none - the model picks the style");
+    }
+
+    function renderMediumField() {
+        if (!mediumHost) return;
+        const knob = mediumKnob();
+        const presets = Array.isArray(knob?.presets) ? knob.presets : [];
+        mediumHost.replaceChildren();
+        if (!presets.length) return;
+        const value = String(state.knobValues?.image_medium ?? knob?.value ?? "");
+        const head = element("div", { className: "mmx-medium__head" }, {}, [
+            element("span", { textContent: "Medium", className: "mmx-muted" }),
+            element("span", {
+                textContent: "image engine: the style it draws in",
+                className: "mmx-muted mmx-medium__note",
+            }),
+        ]);
+        const select = element("select", { className: "mmx-select mmx-medium__pick" });
+        for (const preset of presets) {
+            select.append(element("option", { value: preset.name, textContent: preset.label }));
+        }
+        select.append(element("option", { value: "custom", textContent: "Custom\u2026" }));
+        const matched = presets.find((preset) => preset.text === value);
+        select.value = matched ? matched.name : "custom";
+        const box = element("textarea", {
+            value,
+            className: "mmx-input mmx-medium__text",
+            rows: 2,
+        }, { width: "100%", resize: "vertical", minHeight: "30px" });
+        box.title = "Pick a preset above, or write the medium yourself - the sentence is what the "
+            + "image engine is told";
+        select.addEventListener("change", () => {
+            const picked = presets.find((preset) => preset.name === select.value);
+            if (!picked) {
+                box.focus(); // Custom: keep what is typed, the box commits it
+                return;
+            }
+            box.value = picked.text;
+            commitMedium(picked.text);
+        });
+        box.addEventListener("change", () => commitMedium(box.value));
+        mediumHost.append(element("div", { className: "mmx-medium" }, {}, [head, select, box]));
+    }
+
     // ------------------------------------------------------- prompt card
     function promptCard() {
         const card = element("div", { className: "mmx-card" });
@@ -5956,7 +6205,12 @@ export function buildSheetInterface({ state, hooks = {} }) {
             state.negative = negativeBox.value;
             persist();
         });
+        mediumHost = element("div", { className: "mmx-medium-field" });
+        // Medium first, then who the person is, then what to keep out: the style sentence is the
+        // one line that decides how everything below it is drawn, so it belongs above the
+        // description it governs - and it is the field that is edited least often.
         rows.append(
+            mediumHost,
             promptBox,
             element("div", { textContent: "Suppress", className: "mmx-muted" }),
             negativeBox,
@@ -5971,6 +6225,12 @@ export function buildSheetInterface({ state, hooks = {} }) {
             }, { marginTop: "4px" }),
         );
         card.append(head, rows);
+        // The card is rebuilt whenever the references re-render (``renderReferences`` calls this),
+        // and a rebuild throws the old host away - so the field is drawn HERE as well as from
+        // ``syncSettings``. Without this a re-render (the mount does one, the media load does
+        // another) left an empty host until something else happened to call syncSettings, which
+        // is exactly how the dropdown "appeared only after switching engine and back".
+        renderMediumField();
         return { card, promptBox, negativeBox };
     }
 
@@ -6128,6 +6388,31 @@ export function buildSheetInterface({ state, hooks = {} }) {
             const noun = group.label.toLowerCase();
             perKind.push(`${n} ${n === 1 ? noun.replace(/s$/, "") : noun}`);
         }
+        // How big the tiles draw: three chips rather than a slider, because the useful choice is
+        // "small / normal / big" and a chip is one click away from what it changes.
+        const sizeRow = element("div", { className: "mmx-thumbsize" });
+        sizeRow.title = "How big the reference thumbnails draw (a view preference - nothing renders "
+            + "differently)";
+        sizeRow.setAttribute("aria-label", "Thumbnail size");
+        const sizeChips = [];
+        for (const [key, label] of [["s", "S"], ["m", "M"], ["l", "L"]]) {
+            const chip = button(label, () => {
+                state.refThumb = key;
+                persist();
+                markSize();
+                queueLayout();
+            });
+            chip.dataset.thumb = key;
+            chip.classList.add("mmx-chip", "mmx-thumbsize__chip");
+            chip.title = key === "s" ? "small tiles" : key === "m" ? "normal tiles" : "large tiles";
+            sizeChips.push(chip);
+            sizeRow.append(chip);
+        }
+        const markSize = () => {
+            const active = refThumb(state);
+            for (const chip of sizeChips) chip.classList.toggle("is-active", chip.dataset.thumb === active);
+        };
+        markSize();
         head.append(
             element("span", { textContent: "References", className: "mmx-label" }),
             element("span", { textContent: `${filled.length}/${capacity}`, className: "mmx-count mmx-sheet-count" }),
@@ -6136,7 +6421,7 @@ export function buildSheetInterface({ state, hooks = {} }) {
                 className: "mmx-muted mmx-refcounts",
             }),
             element("span", { className: "mmx-spacer" }),
-            browse, upload, clear,
+            sizeRow, browse, upload, clear,
         );
 
         const boxHost = element("div", { className: "mmx-refbox" });
@@ -6242,17 +6527,26 @@ export function buildSheetInterface({ state, hooks = {} }) {
             (box?.clientHeight || REF_SECTION.height) - REF_SECTION.roleHeight - 2 * REF_SECTION.gap,
         );
         const aspects = renderedTiles.map((entry) => tileAspect(entry.group, entry.file, tileAspects));
-        const { tileHeight } = fitTileLayout(aspects, { width, height, gap: REF_SECTION.gap });
+        const fitted = fitTileLayout(aspects, { width, height, gap: REF_SECTION.gap });
+        // The size preference scales the fitted row, never past the box: "L" fills it, "S" makes a
+        // tidy strip. A tiny floor keeps the blur chip and the role box readable.
+        const scale = REF_THUMB_SIZES[refThumb(state)] || 1;
+        const tileHeight = Math.max(REF_SECTION.minTile, Math.min(height, fitted.tileHeight * scale));
         renderedTiles.forEach((entry, index) => {
             const ratio = aspects[index];
             entry.box.style.height = `${Math.round(tileHeight)}px`;
             entry.box.style.width = `${Math.max(24, Math.round(tileHeight * ratio))}px`;
             entry.wrap.style.width = `${Math.max(24, Math.round(tileHeight * ratio))}px`;
         });
+        // The Add tile is a THUMBNAIL, not a row filler: it takes the thumbnails' height and a
+        // square width of its own. Sizing it from the row height (which is what it used to do)
+        // made it tower over the pictures until an image reported its aspect and the layout
+        // re-ran - the "huge square that shrinks when you click something" report.
         const add = box?.querySelector(".mmx-tile--add");
         if (add) {
             add.style.height = `${Math.round(tileHeight)}px`;
-            add.style.width = `${Math.round(Math.max(70, tileHeight * 1.2))}px`;
+            add.style.width = `${Math.round(Math.max(70, tileHeight))}px`;
+            add.style.alignSelf = "flex-start";
         }
     }
 

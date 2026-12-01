@@ -552,6 +552,10 @@ def test_cells_are_capped():
 def test_node_schema_is_registered_under_the_expected_names():
     schema = sheet_node.MiniMaxH3CharacterSheet.define_schema()
     assert schema.node_id == "MiniMaxH3CharacterSheet"
+    assert schema.display_name == "5tar5ystem MMH3 Character Sheet + RefMod Builder", (
+        "the name the browser menu and the node header show; the type id is the contract, this "
+        "is the label"
+    )
     names = {item.id for item in schema.inputs}
     assert {"model", "video_vae", "audio_vae", "clip", "sheet_data", "cell_size"} <= names
     assert {"frames_per_cell", "steps", "sampler_name", "scheduler", "ref_image_size"} <= names

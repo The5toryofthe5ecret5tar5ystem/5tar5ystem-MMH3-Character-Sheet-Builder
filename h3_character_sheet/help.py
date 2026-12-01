@@ -313,6 +313,101 @@ SECTIONS: tuple[HelpSection, ...] = (
         ),
     ),
     HelpSection(
+        id="engine",
+        title="The image engine (MiniMax-H3-Image)",
+        intro=(
+            "**The Video / Image switch** in the panel header (and the *Engine* knob) picks the "
+            "model that draws the sheet. *image* is the default: MiniMax-H3-Image draws ONE still "
+            "at about 16 MP in 6 steps - the whole sheet in one pass, or one still per cell when "
+            "the one-pass switch is off - which is sharper per panel and follows the panel layout "
+            "more closely, at the price of everything video-only. *video* is the H3 video model "
+            "this pack was built on: clips, generated audio, video and audio references and "
+            "latent continuation, and still the better renderer when the likeness has to hold."
+        ),
+        bullets=(
+            "Works in both modes: one-pass draws the whole sheet as a single still; per-cell "
+            "draws one still per cell and composites them like the video pass. Cells are "
+            "stills, so clips, audio and latent continuation belong to the video engine and "
+            "are reported as ignored.",
+            "Pictures only, up to 16 of them (the video node caps at 9). Enabled video and "
+            "audio references are reported and not sent.",
+            "The checkpoint's recipe is fixed: 6 steps, CFG 1, euler/simple. The steps, "
+            "sampler, scheduler and shift knobs are ignored while the engine is *image*.",
+            "The panel's live preview works here too: each step's still is pooled down and "
+            "decoded by the same taeh3 / latent2rgb previewer, so what you see while it runs "
+            "is an approximation of the step (those decoders are tuned on the video VAE). "
+            "The sheet and cell outputs are the exact image-VAE render.",
+            "**The outfit is only as specified as the reference is.** The prompt now pins the "
+            "clothing in every panel (a head-only or from-behind panel is told the collar and "
+            "shoulders are the reference's clothes, not bare skin), but nothing can copy an "
+            "outfit the reference does not show: a head-and-shoulders photo leaves the full-body "
+            "panels to invent everything below the collar, and a per-cell run invents it once per "
+            "cell. Name the clothes in a picture's role (*\"body and clothes\"*, *\"black t-shirt "
+            "and necklace\"*) or add a full-body picture; the report says so when nothing does.",
+            "The engine is a switch in the panel's header, next to *Character Sheet Builder* - "
+            "it writes the same `engine` widget the Settings tab shows, so a saved workflow and a "
+            "headless run still read it from the node.",
+            "**Medium (image engine)** is a dropdown over a text box: *Match the reference, "
+            "Photograph, Cinematic film still, 3D render, Anime, Comic book, Painting, "
+            "Watercolour, Pixel art, None*, or type any sentence of your own - the sentence is "
+            "what reaches the prompt, so a custom medium is just words. It sits on the main tab "
+            "under Suppress as well as in Settings; both write the same widget. It defaults to "
+            "*Photograph* because that one was measured to hold both the likeness and the outfit "
+            "on a real photo reference; *Match the reference* asks for the reference's own medium "
+            "instead, which is the right instruction for a drawing, but in the A/B it read the "
+            "picture as a style source and lost the face - use *Cartoon*, *CGI*, *Anime*, *Comic "
+            "book* or *Painting* for a stylised sheet, and give it a reference in that style. "
+            "H3-Image takes the style from the prompt: asked for a *character sheet* with no "
+            "medium named, it paints a reference photograph as a glossy concept-art "
+            "illustration. The line is placed right after the sheet's global description; clear "
+            "the field to let the model choose. It is ignored by the video engine.",
+            "One-pass: the canvas is clamped into the model's own 4-16 MP window, whatever the "
+            "resolution buttons asked for. Per-cell: Cell size is honoured (the model is tuned "
+            "for 4 MP and up). Either way the report states the size actually rendered.",
+            "Needs ComfyUI 0.45 or newer (that is the first release with the "
+            "MiniMaxH3ImageConditioning node) and two files: the image model in "
+            "models/diffusion_models/ and the image VAE in models/vae/. The text encoder is "
+            "the same Qwen3-VL file the video engine uses - no second download.",
+            "**Wire both checkpoints once.** The node has a second model socket: 'model' "
+            "is the H3 video checkpoint and *image_model* the H3-Image one. The engine switch "
+            "decides which is sampled ('image' reads *image_model* when it is connected, "
+            "'video' always reads 'model'), so one node renders either engine without "
+            "re-wiring. Wired the wrong way round it uses the right class anyway and the "
+            "report says which socket ran.",
+            "**Views carry the direction, poses do not.** *Full body (90 degrees, facing "
+            "frame-left)* and *facing frame-right* are separate framings - a turnaround that "
+            "left the side ambiguous could come back twice from the same side - and the head "
+            "profiles have the same pair. Poses say what the body does (weight, hands, feet, "
+            "what touches the floor) and never which way the camera is, because a pose with a "
+            "direction contradicts a side or back view and the model resolves that by turning "
+            "the figure around.",
+            "Wire it: the image model into UNETLoader → this node's *model*; the same "
+            "CLIPLoader (type minimax) → *clip*; VAELoader (minimax_h3_image_vae_fp16) → "
+            "*image_vae*. The video and audio VAEs stay unconnected.",
+            "License: MiniMax-H3-Image is under its own Community License, which asks for "
+            "written authorization above 1M USD annual revenue or when hosting it for third "
+            "parties. The pack's code (GPL-3.0) is unaffected.",
+        ),
+        links=(
+            HelpLink(
+                "Comfy-Org / MiniMax-H3-Image (the files ComfyUI loads)",
+                "https://huggingface.co/Comfy-Org/MiniMax-H3-Image",
+                "minimax_h3_image_pruned_w4a8.safetensors (12.5GB) or "
+                "..._int8_convrot (21GB), plus vae/minimax_h3_image_vae_fp16.safetensors.",
+            ),
+            HelpLink(
+                "ComfyUI's H3-Image tutorial and templates",
+                "https://docs.comfy.org/tutorials/image/minimax/minimax-h3-image",
+                "The text-to-image and edit workflows, for a direct comparison.",
+            ),
+            HelpLink(
+                "MiniMax-H3-Image model card",
+                "https://github.com/MiniMax-AI/MiniMax-H3-Image",
+                "Sizes, prompting rules and the license text.",
+            ),
+        ),
+    ),
+    HelpSection(
         id="faceblur",
         title="Face blur (the face swap trick)",
         intro=(

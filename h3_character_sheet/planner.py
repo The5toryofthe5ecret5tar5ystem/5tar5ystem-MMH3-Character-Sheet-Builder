@@ -25,9 +25,12 @@ from .sheet_spec import (
     CONTINUITY_FRAMES,
     DEFAULT_CELL_ASPECT,
     DEFAULT_REF_SCOPE,
+    ENGINE_IMAGE,
+    ENGINE_VIDEO,
     MAX_AUDIOS,
     MAX_CELLS,
     MAX_PICTURES,
+    MAX_PICTURES_IMAGE,
     MAX_VIDEOS,
     SheetCell,
     SheetRef,
@@ -96,6 +99,7 @@ def cell_work_items(
     cell_size: int = DEFAULT_CELL_SIZE,
     ref_image_size: str = "match",
     ref_scope: str = DEFAULT_REF_SCOPE,
+    engine: str = ENGINE_VIDEO,
 ) -> list[dict[str, Any]]:
     """One work item per enabled cell, in sheet order (cell 0 is the hero).
 
@@ -112,10 +116,15 @@ def cell_work_items(
     short_edge = align_cell_size(cell_size)
     default_aspect = str(spec.render.cell_aspect or DEFAULT_CELL_ASPECT)
     guide_frames = continuity_plan(spec)
+    image_engine = str(engine or ENGINE_VIDEO) == ENGINE_IMAGE
     items: list[dict[str, Any]] = []
     for index, cell in enumerate(spec.enabled_cells):
         width, height = cell_render_size(short_edge, str(cell.aspect or default_aspect))
         refs = cell_references(spec, cell, scope=ref_scope)
+        if image_engine:
+            # H3-Image takes pictures only: the conditioning node has no video/audio inputs, and
+            # a tag it could not wire would renumber the pictures the prompt already names.
+            refs = [ref for ref in refs if ref.kind == "picture"]
         items.append(
             {
                 "index": index,
@@ -129,7 +138,7 @@ def cell_work_items(
                 "view": cell.view,
                 "pose": cell.pose,
                 "expression": cell.expression,
-                "continuity": int(guide_frames.get(cell.id, 0) or 0),
+                "continuity": 0 if image_engine else int(guide_frames.get(cell.id, 0) or 0),
                 "ref_plan": reference_plan(spec, refs),
             }
         )
@@ -163,7 +172,8 @@ def reference_plan(
     """
     source = list(refs) if refs is not None else [r for r in spec.refs if r.enabled]
     plan: dict[str, list[dict[str, Any]]] = {"pictures": [], "videos": [], "audios": []}
-    for position, ref in enumerate([r for r in source if r.kind == "picture"][:MAX_PICTURES]):
+    picture_limit = MAX_PICTURES_IMAGE if spec.render.engine == ENGINE_IMAGE else MAX_PICTURES
+    for position, ref in enumerate([r for r in source if r.kind == "picture"][:picture_limit]):
         plan["pictures"].append(
             {
                 "slot": f"{PICTURE_GROUP}.ref_image_{position}",

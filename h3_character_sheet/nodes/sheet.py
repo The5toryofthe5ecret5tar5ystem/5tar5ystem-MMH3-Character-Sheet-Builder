@@ -65,9 +65,16 @@ from ..sheet_spec import (
     CONTINUITY_MODES,
     DEFAULT_CELL_ASPECT,
     DEFAULT_CONTINUITY,
+    DEFAULT_ENGINE,
+    DEFAULT_IMAGE_MEDIUM_KIND,
     DEFAULT_REF_SCOPE,
     DEFAULT_STEPS,
+    ENGINE_IMAGE,
+    ENGINE_VIDEO,
+    ENGINES,
+    IMAGE_MEDIUMS,
     continuity_plan,
+    missing_outfit_note,
     parse_sheet_spec,
 )
 from ..sheet_store import SheetStore
@@ -87,6 +94,52 @@ CLIP_FOLDER = "minimax_sheets"
 #: clip (see ``one_pass``), so there is no real cell to name - ``whole_sheet`` on the stream tells
 #: the panel that, and this id is only for the log and the report.
 ONE_PASS_CELL_ID = "one-pass"
+
+#: H3-Image is CFG-distilled: 6 steps at CFG 1 with euler/simple is the checkpoint's own recipe
+#: (the published ComfyUI template hard-codes it), so the image engine does not read the steps,
+#: sampler or scheduler widgets.
+IMAGE_STEPS = 6
+
+
+def engine_of_model(model: Any) -> str:
+    """Which engine a wired MODEL belongs to, by ComfyUI's own class (``""`` when unknown).
+
+    The two H3 models are different ComfyUI classes with different ``extra_conds``: the video
+    model samples a packed video+audio latent, the image model a single still latent. Pairing one
+    with the other's graph does not fail with a useful message - it fails inside the sampler with
+    ``IndexError: tuple index out of range`` - so the node refuses the pairing up front.
+    """
+    base = getattr(model, "model", None)
+    name = type(base).__name__ if base is not None else ""
+    if "MiniMaxH3Image" in name:
+        return ENGINE_IMAGE
+    if "MiniMaxH3" in name:
+        return ENGINE_VIDEO
+    return ""
+
+
+def resolve_engine_model(model: Any, image_model: Any, engine: str) -> tuple[Any, str]:
+    """``(model the selected engine samples, note)`` for a node with one or two checkpoints.
+
+    Wiring both checkpoints and letting the Video/Image switch choose is the point of
+    ``image_model``: one node, both engines, no re-wiring between runs. What it must not do is
+    sample the wrong class - the two H3 models cannot run each other's graph - so the pick is
+    checked: the socket the engine owns wins when it holds the right class, otherwise the other
+    socket is used if IT does (a swap, with a note, because the user's intent is unambiguous),
+    and otherwise the engine's own socket is returned so the guard below can say what is wrong.
+    """
+    want = ENGINE_IMAGE if str(engine) == ENGINE_IMAGE else ENGINE_VIDEO
+    preferred, other = (image_model, model) if want == ENGINE_IMAGE else (model, image_model)
+    if preferred is None:
+        return other, ""
+    if engine_of_model(preferred) in ("", want):
+        return preferred, ""
+    if other is not None and engine_of_model(other) == want:
+        return other, (
+            f"engine {want}: the {want} checkpoint was wired to the other model socket - used "
+            "it, because the engine and the checkpoint agree"
+        )
+    return preferred, ""
 
 
 def build_sheet_graph(
@@ -113,6 +166,8 @@ def build_sheet_graph(
     live_preview: bool = True,
     preview_frames: int = 24,
     preview_fps: float = 12.0,
+    engine: str = ENGINE_VIDEO,
+    image_vae: Any = None,
     node_id: Any = None,
 ) -> tuple[Any, Any, Any]:
     """Build the expansion; returns the (sheet, cells, report) output links.
@@ -120,10 +175,13 @@ def build_sheet_graph(
     Split out of ``execute`` so the wiring can be asserted in tests without a GPU:
     it only builds graph nodes.
     """
+    image_engine = str(engine or ENGINE_VIDEO) == ENGINE_IMAGE
     # Previews, one decision on the model every cell samples through and therefore before the
     # sigma shift: the pack streams its OWN per-step frame to the panel (live_preview, on by
     # default) and mutes ComfyUI's own stream (see preview_stream / preview_silence).
-    # `render.comfyPreview: true` keeps ComfyUI's stream as well.
+    # `render.comfyPreview: true` keeps ComfyUI's stream as well. The image engine is streamed
+    # too, from its single full-size still latent (`still=True` pools it first; the decoders
+    # are tuned on the video VAE, so that frame is an approximation of the step).
     if live_preview or not comfy_preview:
         model = attach_sheet_preview(
             model,
@@ -135,15 +193,21 @@ def build_sheet_graph(
             max_frames=int(preview_frames),
             fps=float(preview_fps),
             cell_ids=[str(item.get("id") or "") for item in work_items],
+            still=image_engine,
         )
 
-    shifted_model = graph.node(
-        "MiniMaxH3SigmaShift",
-        id="sigma_shift",
-        model=model,
-        shift_video=float(shift_video),
-        shift_audio=float(shift_audio),
-    ).out(0)
+    # The model every cell samples through. The video engine shifts its video/audio schedules
+    # here; the image model carries its own sampling object, so no shift node exists for it.
+    if image_engine:
+        gate_model = model
+    else:
+        gate_model = graph.node(
+            "MiniMaxH3SigmaShift",
+            id="sigma_shift",
+            model=model,
+            shift_video=float(shift_video),
+            shift_audio=float(shift_audio),
+        ).out(0)
 
     # The run's loaders, built once. `all_inputs` is every reference under the run's
     # own numbering; `by_source` maps a slot id of that full set to its node output, so
@@ -157,23 +221,26 @@ def build_sheet_graph(
         ).out(0)
         all_inputs[item["slot"]] = output
         by_source[item["slot_id"]] = output
-    for item in refs.get("videos", []):
-        video = graph.node(
-            "LoadVideo", id=f"ref_video_src_{item.get('slot_id') or item['slot']}", file=item["file"]
-        ).out(0)
-        components = graph.node(
-            "GetVideoComponents", id=f"ref_video_parts_{item.get('slot_id') or item['slot']}", video=video
-        )
-        all_inputs[item["slot"]] = components.out(0)
-        all_inputs[item["audio_slot"]] = components.out(1)
-        by_source[item["slot_id"]] = components.out(0)
-        by_source[item.get("audio_slot_id") or item["audio_slot"]] = components.out(1)
-    for item in refs.get("audios", []):
-        output = graph.node(
-            "LoadAudio", id=f"ref_audio_{item.get('slot_id') or item['slot']}", audio=item["file"]
-        ).out(0)
-        all_inputs[item["slot"]] = output
-        by_source[item["slot_id"]] = output
+    if not image_engine:
+        # Video/audio references are video-model inputs; the image engine takes pictures only,
+        # so their loaders are not built at all (no dead nodes decoding a video nobody sees).
+        for item in refs.get("videos", []):
+            video = graph.node(
+                "LoadVideo", id=f"ref_video_src_{item.get('slot_id') or item['slot']}", file=item["file"]
+            ).out(0)
+            components = graph.node(
+                "GetVideoComponents", id=f"ref_video_parts_{item.get('slot_id') or item['slot']}", video=video
+            )
+            all_inputs[item["slot"]] = components.out(0)
+            all_inputs[item["audio_slot"]] = components.out(1)
+            by_source[item["slot_id"]] = components.out(0)
+            by_source[item.get("audio_slot_id") or item["audio_slot"]] = components.out(1)
+        for item in refs.get("audios", []):
+            output = graph.node(
+                "LoadAudio", id=f"ref_audio_{item.get('slot_id') or item['slot']}", audio=item["file"]
+            ).out(0)
+            all_inputs[item["slot"]] = output
+            by_source[item["slot_id"]] = output
 
     def cell_ref_inputs(cell_plan: dict[str, Any] | None) -> dict[str, Any]:
         """The reference inputs for one cell, taken from its own plan."""
@@ -192,6 +259,16 @@ def build_sheet_graph(
                     wired[entry["audio_slot"]] = audio_output
         return wired
 
+    def cell_picture_inputs(cell_plan: dict[str, Any] | None) -> dict[str, Any]:
+        """One cell's pictures as ``images.image_N`` (the image node's autogrow group)."""
+        wired: dict[str, Any] = {}
+        for position, entry in enumerate((cell_plan or {}).get("pictures") or []):
+            source = entry.get("source_slot_id") or entry.get("slot_id")
+            output = by_source.get(source)
+            if output is not None:
+                wired[f"images.image_{position}"] = output
+        return wired
+
     cell_links: dict[str, Any] = {}
     previous_frames: Any = None
     #: The previous cell's DECODED frames (for the continuation guide) - kept apart
@@ -206,22 +283,40 @@ def build_sheet_graph(
         gate = graph.node(
             "H3SheetOrderGate",
             id=f"order_gate_{node_id}",
-            model=shifted_model,
+            model=gate_model,
             **({} if previous_frames is None else {"after": previous_frames}),
         ).out(0)
-        conditioning = graph.node(
-            "MiniMaxH3ReferenceToVideo",
-            id=f"ref2va_{node_id}",
-            clip=clip,
-            vae=video_vae,
-            audio_vae=audio_vae,
-            prompt=item["prompt"],
-            width=int(item["width"]),
-            height=int(item["height"]),
-            length=int(item["frames"]),
-            ref_image_size=str(item.get("ref_image_size") or "match"),
-            **cell_ref_inputs(item.get("ref_plan")),
-        )
+        if image_engine:
+            # H3-Image: one still for this cell, pictures only, and the checkpoint's own recipe.
+            # No length, no audio, no sigma shift - a still has none of those.
+            conditioning = graph.node(
+                "MiniMaxH3ImageConditioning",
+                id=f"h3_image_{node_id}",
+                clip=clip,
+                vae=image_vae,
+                prompt=item["prompt"],
+                width=int(item["width"]),
+                height=int(item["height"]),
+                **cell_picture_inputs(item.get("ref_plan")),
+            )
+            cell_steps, cell_sampler, cell_scheduler = IMAGE_STEPS, "euler", "simple"
+            decode_vae = image_vae
+        else:
+            conditioning = graph.node(
+                "MiniMaxH3ReferenceToVideo",
+                id=f"ref2va_{node_id}",
+                clip=clip,
+                vae=video_vae,
+                audio_vae=audio_vae,
+                prompt=item["prompt"],
+                width=int(item["width"]),
+                height=int(item["height"]),
+                length=int(item["frames"]),
+                ref_image_size=str(item.get("ref_image_size") or "match"),
+                **cell_ref_inputs(item.get("ref_plan")),
+            )
+            cell_steps, cell_sampler, cell_scheduler = int(steps), str(sampler_name), str(scheduler)
+            decode_vae = video_vae
         # Latent continuation (opt in, off by default): anchor the tail of the previous
         # cell at frame 0 of this one, so this cell continues from it instead of
         # restarting from its own noise - the H3 guide API, the same mechanism the
@@ -253,14 +348,14 @@ def build_sheet_graph(
             ).out(0)
             guided_cells.append(node_id)
         sampler = graph.node(
-            "KSamplerSelect", id=f"sampler_{node_id}", sampler_name=str(sampler_name)
+            "KSamplerSelect", id=f"sampler_{node_id}", sampler_name=str(cell_sampler)
         ).out(0)
         sigmas = graph.node(
             "BasicScheduler",
             id=f"sigmas_{node_id}",
             model=gate,
-            scheduler=str(scheduler),
-            steps=int(steps),
+            scheduler=str(cell_scheduler),
+            steps=int(cell_steps),
             denoise=1.0,
         ).out(0)
         guider = graph.node(
@@ -282,7 +377,7 @@ def build_sheet_graph(
             latent_image=conditioning.out(1),
         )
         frames = graph.node(
-            "VAEDecode", id=f"decode_{node_id}", samples=sampled.out(1), vae=video_vae
+            "VAEDecode", id=f"decode_{node_id}", samples=sampled.out(1), vae=decode_vae
         ).out(0)
         previous_cell_frames = frames
         # The clip this cell actually generated: its frames plus the audio H3 made with
@@ -293,7 +388,7 @@ def build_sheet_graph(
         # NB: never name this `clip` - that is the CLIP model parameter, and rebinding it
         # hands the next cell's reference node a video instead of the text encoder.
         cell_clip: Any = None
-        if export_video:
+        if export_video and not image_engine:
             audio = graph.node(
                 "VAEDecodeAudio", id=f"audio_{node_id}", samples=sampled.out(1), vae=audio_vae
             ).out(0)
@@ -370,6 +465,8 @@ def build_one_pass_graph(
     scheduler: str = "simple",
     seed: int = 42,
     ref_image_size: str = "match",
+    engine: str = ENGINE_VIDEO,
+    image_vae: Any = None,
     node_id: Any = None,
     live_preview: bool = True,
     comfy_preview: bool = False,
@@ -395,6 +492,10 @@ def build_one_pass_graph(
     it there is nothing on screen until the whole sheet is done - and it is marked
     ``whole_sheet`` so the panel labels it as the sheet rather than as "cell 1".
     """
+    image_engine = str(engine or ENGINE_VIDEO) == ENGINE_IMAGE
+    # Both engines stream: the image engine's step latent is a single full-size still, which
+    # `still=True` pools down before decoding (approximate - the decoders are tuned on the
+    # video VAE, so the panel frame is a preview of the step, not the render).
     if live_preview or not comfy_preview:
         model = attach_sheet_preview(
             model,
@@ -407,61 +508,92 @@ def build_one_pass_graph(
             fps=float(preview_fps),
             cell_ids=[ONE_PASS_CELL_ID],
             whole_sheet=True,
+            still=image_engine,
         )
 
-    shifted_model = graph.node(
-        "MiniMaxH3SigmaShift",
-        id="sigma_shift",
-        model=model,
-        shift_video=float(shift_video),
-        shift_audio=float(shift_audio),
-    ).out(0)
-
-    inputs: dict[str, Any] = {}
-    for item in refs.get("pictures", []):
-        inputs[item["slot"]] = graph.node(
+    # The pictures, loaded once: both engines reference the same files, and the tags the prompt
+    # writes (``<Picture n>``) are the order these are wired in.
+    pictures = [
+        graph.node(
             "LoadImage", id=f"ref_image_{item.get('slot_id') or item['slot']}", image=item["file"]
         ).out(0)
-    for item in refs.get("videos", []):
-        video = graph.node(
-            "LoadVideo", id=f"ref_video_src_{item.get('slot_id') or item['slot']}", file=item["file"]
-        ).out(0)
-        components = graph.node(
-            "GetVideoComponents", id=f"ref_video_parts_{item.get('slot_id') or item['slot']}", video=video
+        for item in refs.get("pictures", [])
+    ]
+
+    if image_engine:
+        # H3-Image: one still, pictures only, and the checkpoint's own recipe - 6 steps, CFG 1,
+        # euler/simple. There is no sigma shift node because the model's sampling object already
+        # carries its schedule.
+        conditioning = graph.node(
+            "MiniMaxH3ImageConditioning",
+            id="onepass_h3_image",
+            clip=clip,
+            vae=image_vae,
+            prompt=str(plan.get("prompt") or ""),
+            width=int(plan["width"]),
+            height=int(plan["height"]),
+            **{f"images.image_{position}": output for position, output in enumerate(pictures)},
         )
-        inputs[item["slot"]] = components.out(0)
-        inputs[item["audio_slot"]] = components.out(1)
-    for item in refs.get("audios", []):
-        inputs[item["slot"]] = graph.node(
-            "LoadAudio", id=f"ref_audio_{item.get('slot_id') or item['slot']}", audio=item["file"]
+        sample_model = model
+        decode_vae = image_vae
+        steps = IMAGE_STEPS
+        sampler_name = "euler"
+        scheduler = "simple"
+    else:
+        shifted_model = graph.node(
+            "MiniMaxH3SigmaShift",
+            id="sigma_shift",
+            model=model,
+            shift_video=float(shift_video),
+            shift_audio=float(shift_audio),
         ).out(0)
 
-    conditioning = graph.node(
-        "MiniMaxH3ReferenceToVideo",
-        id="onepass_ref2va",
-        clip=clip,
-        vae=video_vae,
-        audio_vae=audio_vae,
-        prompt=str(plan.get("prompt") or ""),
-        width=int(plan["width"]),
-        height=int(plan["height"]),
-        length=int(plan["frames"]),
-        ref_image_size=str(ref_image_size or "match"),
-        **inputs,
-    )
+        inputs: dict[str, Any] = {}
+        for position, item in enumerate(refs.get("pictures", [])):
+            inputs[item["slot"]] = pictures[position]
+        for item in refs.get("videos", []):
+            video = graph.node(
+                "LoadVideo", id=f"ref_video_src_{item.get('slot_id') or item['slot']}", file=item["file"]
+            ).out(0)
+            components = graph.node(
+                "GetVideoComponents", id=f"ref_video_parts_{item.get('slot_id') or item['slot']}", video=video
+            )
+            inputs[item["slot"]] = components.out(0)
+            inputs[item["audio_slot"]] = components.out(1)
+        for item in refs.get("audios", []):
+            inputs[item["slot"]] = graph.node(
+                "LoadAudio", id=f"ref_audio_{item.get('slot_id') or item['slot']}", audio=item["file"]
+            ).out(0)
+
+        conditioning = graph.node(
+            "MiniMaxH3ReferenceToVideo",
+            id="onepass_ref2va",
+            clip=clip,
+            vae=video_vae,
+            audio_vae=audio_vae,
+            prompt=str(plan.get("prompt") or ""),
+            width=int(plan["width"]),
+            height=int(plan["height"]),
+            length=int(plan["frames"]),
+            ref_image_size=str(ref_image_size or "match"),
+            **inputs,
+        )
+        sample_model = shifted_model
+        decode_vae = video_vae
+
     sampler = graph.node(
         "KSamplerSelect", id="onepass_sampler", sampler_name=str(sampler_name)
     ).out(0)
     sigmas = graph.node(
         "BasicScheduler",
         id="onepass_sigmas",
-        model=shifted_model,
+        model=sample_model,
         scheduler=str(scheduler),
         steps=int(steps),
         denoise=1.0,
     ).out(0)
     guider = graph.node(
-        "BasicGuider", id="onepass_guider", model=shifted_model, conditioning=conditioning.out(0)
+        "BasicGuider", id="onepass_guider", model=sample_model, conditioning=conditioning.out(0)
     ).out(0)
     noise = graph.node("RandomNoise", id="onepass_noise", noise_seed=int(seed)).out(0)
     sampled = graph.node(
@@ -474,7 +606,7 @@ def build_one_pass_graph(
         latent_image=conditioning.out(1),
     )
     frames = graph.node(
-        "VAEDecode", id="onepass_decode", samples=sampled.out(1), vae=video_vae
+        "VAEDecode", id="onepass_decode", samples=sampled.out(1), vae=decode_vae
     ).out(0)
     sink = graph.node(
         "H3SheetOnePassSink",
@@ -505,6 +637,8 @@ def build_suite_graph(
     cell_size: int | None = None,
     ref_image_size: str = "1024",
     ref_scope: str = "sheet",
+    engine: str = ENGINE_VIDEO,
+    image_vae: Any = None,
     node_id: Any = None,
 ) -> tuple[dict[str, Any], tuple[Any, Any, Any, Any], list[str]]:
     """Build one graph that renders every board of a suite, each into its own folder.
@@ -535,6 +669,8 @@ def build_suite_graph(
     # The boards in render order, with how many sampler calls each makes: the wrapper is what
     # turns that into "board 3 of 4, cell 2/6" on the wire, and the panel follows it.
     segments = board_segments(boards)
+    # Both engines stream (see the per-cell and one-pass builders); a suite's boards share the
+    # engine, so one `still` flag describes every call this wrapper sees.
     if preview_on or not comfy_preview:
         model = attach_sheet_preview(
             model,
@@ -545,6 +681,7 @@ def build_suite_graph(
             segments=segments,
             node_id=node_id,
             whole_sheet=bool(segments[0]["whole_sheet"]) if segments else True,
+            still=str(engine or ENGINE_VIDEO) == ENGINE_IMAGE,
         )
 
     for board in boards:
@@ -577,12 +714,18 @@ def build_suite_graph(
                 scheduler=str(scheduler),
                 seed=int(spec.render.seed),
                 ref_image_size=str(ref_image_size),
+                engine=str(engine),
+                image_vae=image_vae,
                 live_preview=False,
                 comfy_preview=True,
             )
         else:
             work_items = cell_work_items(
-                spec, cell_size=cell_size, ref_image_size=ref_image_size, ref_scope=ref_scope
+                spec,
+                cell_size=cell_size,
+                ref_image_size=ref_image_size,
+                ref_scope=ref_scope,
+                engine=str(engine),
             )
             if not work_items:
                 raise ValueError(
@@ -609,6 +752,8 @@ def build_suite_graph(
                 export_video=bool(spec.render.export_video),
                 live_preview=False,
                 comfy_preview=True,
+                engine=str(engine),
+                image_vae=image_vae,
             )
         merged.update(sub.finalize())
         if hero is None:
@@ -656,29 +801,75 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id="MiniMaxH3CharacterSheet",
-            display_name="MiniMax H3 Character Sheet Builder",
+            display_name="5tar5ystem MMH3 Character Sheet + RefMod Builder",
             category=_CATEGORY,
             description=(
-                "Render a character sheet from up to 9 picture / 3 video / 3 audio "
-                "references with roles, across a matrix of views, poses and "
-                "expressions, then composite it into one sheet for ref2va workflows. "
-                "It loads no model of its own: whatever MODEL it is handed - LoRAs "
-                "included - is what every cell of every board samples through."
+                "Render a character sheet from references with roles, across a matrix of views, "
+                "poses and expressions, then composite it into one sheet - and export it as a "
+                "RefMod bundle. Two engines: MiniMax-H3-Image (the default; one ~16 MP still per "
+                "render, up to 16 pictures) and the H3 video model (clips, generated audio, video "
+                "and audio references). It loads no model of its own: whatever MODEL it is handed "
+                "- LoRAs included - is what every cell of every board samples through."
             ),
             enable_expand=True,
             inputs=[
+                # --- the sockets, in the order the node shows them --------------------
+                # All six are optional so the ORDER is ours to choose: ComfyUI draws the
+                # required inputs before the optional ones, so a required socket can never sit
+                # below an optional one. The ordering the panel wants is the image checkpoint
+                # first (it is the default engine) and the video one directly under it, so the
+                # pair reads as "this is what the switch picks between". What the required flag
+                # used to buy - refusing to queue with a socket unconnected - is done by the
+                # checks in ``execute`` instead, which name the socket and the file.
                 io.Model.Input(
-                    "model",
+                    "image_model",
+                    display_name="Image model",
+                    optional=True,
                     tooltip=(
-                        "MiniMax H3 UNET. Any MODEL works, LoRAs included: wire a LoRA "
-                        "loader (LoraLoaderModelOnly, a Power Lora Loader, a stack of "
-                        "them) between the checkpoint and this input and every cell - and "
-                        "every board of a suite - renders through those patches."
+                        "MiniMax-H3-Image checkpoint (minimax_h3_image_pruned_*.safetensors). "
+                        "Sampled when the engine is 'image' - the default - and ignored by the "
+                        "'video' engine. Wire the video checkpoint to 'model' as well and the "
+                        "Video/Image switch decides which one runs; if the two are swapped the "
+                        "right one is used anyway and the report says which socket ran. Any "
+                        "MODEL works here too, LoRAs included."
                     ),
                 ),
-                io.Vae.Input("video_vae", tooltip="MiniMax H3 video VAE."),
-                io.Vae.Input("audio_vae", tooltip="MiniMax H3 audio VAE (needed for audio references)."),
-                io.Clip.Input("clip", tooltip="CLIPLoader type=minimax (qwen3vl)."),
+                io.Model.Input(
+                    "model",
+                    display_name="Video model",
+                    optional=True,
+                    tooltip=(
+                        "MiniMax H3 video UNET (the 'video' engine). Any MODEL works, LoRAs "
+                        "included: wire a LoRA loader (LoraLoaderModelOnly, a Power Lora "
+                        "Loader, a stack of them) between the checkpoint and this input and "
+                        "every cell - and every board of a suite - renders through those "
+                        "patches. Ignored when the engine is 'image' and 'image_model' is "
+                        "wired."
+                    ),
+                ),
+                io.Vae.Input(
+                    "video_vae", display_name="Video VAE", optional=True, tooltip="MiniMax H3 video VAE (the 'video' engine)."
+                ),
+                io.Vae.Input(
+                    "audio_vae",
+                    display_name="Audio VAE",
+                    optional=True,
+                    tooltip="MiniMax H3 audio VAE (video engine; needed for audio references).",
+                ),
+                io.Clip.Input(
+                    "clip", display_name="CLIP (text encoder)", optional=True, tooltip="CLIPLoader type=minimax (qwen3vl) - both engines."
+                ),
+                io.Vae.Input(
+                    "image_vae",
+                    display_name="Image VAE",
+                    optional=True,
+                    tooltip=(
+                        "MiniMax-H3-Image VAE (minimax_h3_image_vae_fp16.safetensors). Required "
+                        "by the image engine and ignored by the video engine: it is what anchors "
+                        "the reference pictures as latents - without it H3-Image only reads them "
+                        "through the text encoder."
+                    ),
+                ),
                 io.String.Input(
                     "sheet_data",
                     default="",
@@ -866,6 +1057,41 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                         "when the sheet is going to be enlarged."
                     ),
                 ),
+                # Appended last as well (positional widgets_values): which model draws the sheet is
+                # a different renderer, not a tweak to the video one.
+                io.Combo.Input(
+                    "engine",
+                    options=list(ENGINES),
+                    default=DEFAULT_ENGINE,
+                    tooltip=(
+                        "Which model draws the sheet. 'image' (default) is MiniMax-H3-Image: one "
+                        "still per render at about 16 MP in 6 steps, up to 16 picture references, "
+                        "one-pass or one per cell - sharper per panel and told where each panel "
+                        "goes, but no clips, no audio and no video/audio references; wire "
+                        "'image_vae' and pick the medium. 'video' is H3 ref2va - the pack's "
+                        "original engine: clips, generated audio, video/audio references and latent "
+                        "continuation, one-pass or per-cell. Needs ComfyUI 0.45 or newer for the "
+                        "image engine."
+                    ),
+                ),
+                # Appended last as well: what the image engine draws IN. The video model needs
+                # no such line (its own prior is footage); H3-Image decides the medium from the
+                # prompt and, with nothing said, paints the sheet as a concept-art illustration.
+                io.String.Input(
+                    "image_medium",
+                    default=IMAGE_MEDIUMS[DEFAULT_IMAGE_MEDIUM_KIND],
+                    multiline=True,
+                    tooltip=(
+                        "The medium the IMAGE engine draws in - one sentence of the prompt, right "
+                        "after the sheet's global description. The panel offers it as a dropdown "
+                        "(match the reference, photograph, cinematic still, 3D render, anime, "
+                        "comic, painting, watercolour, pixel art, none) whose pick fills this field, "
+                        "and anything typed here that is not one of those names is used as written - "
+                        "so a custom medium is just a sentence. The default matches the reference's "
+                        "own medium; clear the field and the model chooses (it tends to paint a "
+                        "reference photo as an illustration). Ignored by the video engine."
+                    ),
+                ),
             ],
             hidden=[io.Hidden.unique_id],
             outputs=[
@@ -885,10 +1111,12 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
     @classmethod
     def execute(
         cls,
-        model: Any,
-        video_vae: Any,
-        audio_vae: Any,
-        clip: Any,
+        model: Any = None,
+        video_vae: Any = None,
+        audio_vae: Any = None,
+        clip: Any = None,
+        image_vae: Any = None,
+        image_model: Any = None,
         sheet_data: str = "",
         output_name: str = "character_sheet",
         cell_size: int = DEFAULT_CELL_SIZE,
@@ -914,6 +1142,8 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
         continuity: str = DEFAULT_CONTINUITY,
         export_video: bool = True,
         single_pass: bool = True,
+        engine: str = DEFAULT_ENGINE,
+        image_medium: str = IMAGE_MEDIUMS[DEFAULT_IMAGE_MEDIUM_KIND],
     ) -> io.NodeOutput:
         apply_verbose(verbose_logging)
         # A tokenised output name ("%date:hhmmss%") is expanded here, once, so the
@@ -938,9 +1168,51 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                 "continuity": continuity,
                 "export_video": export_video,
                 "single_pass": single_pass,
+                "engine": engine,
+                "image_medium": image_medium,
             },
         )
-        if uses_audio_references(spec) and audio_vae is None:
+        # The sockets are optional so their ORDER can be chosen (see define_schema); what a
+        # required input used to enforce is enforced here instead, naming the socket and the file.
+        if model is None and image_model is None:
+            raise ValueError(
+                "Wire a miniMax checkpoint: 'image_model' for the image engine "
+                "(minimax_h3_image_pruned_*.safetensors) or 'model' for the video engine "
+                "(minimax_h3_*.safetensors)."
+            )
+        if clip is None:
+            raise ValueError(
+                "Wire the text encoder to 'clip': CLIPLoader with type=minimax "
+                "(qwen3vl_32b_minimax_h3_*.safetensors). Both engines read it."
+            )
+        if spec.render.engine == ENGINE_IMAGE and image_vae is None:
+            raise ValueError(
+                "The image engine needs the MiniMax-H3-Image VAE wired to 'image_vae' "
+                "(models/vae/minimax_h3_image_vae_fp16.safetensors)."
+            )
+        if spec.render.engine != ENGINE_IMAGE and video_vae is None:
+            raise ValueError(
+                "The video engine needs the MiniMax H3 video VAE wired to 'video_vae' "
+                "(models/vae/minimax_h3_video_vae_fp16.safetensors)."
+            )
+        # Which of the wired checkpoints this engine samples (see resolve_engine_model).
+        model, model_note = resolve_engine_model(model, image_model, spec.render.engine)
+        # The two H3 models are different ComfyUI classes and cannot sample each other's graph:
+        # a mismatch used to die inside the sampler with a bare IndexError, so it is refused here.
+        wired_engine = engine_of_model(model)
+        if wired_engine and wired_engine != spec.render.engine:
+            if wired_engine == ENGINE_IMAGE:
+                raise ValueError(
+                    "The checkpoint this node would sample is MiniMax-H3-Image, but the engine is "
+                    "'video'. Set Engine to 'image', wire the H3 video checkpoint to 'model', or "
+                    "wire the image checkpoint to 'image_model' and leave 'model' on the video one."
+                )
+            raise ValueError(
+                "The engine is 'image', but the checkpoint this node would sample is the H3 video "
+                "model. Wire minimax_h3_image_pruned_*.safetensors to 'image_model' (or to "
+                "'model'), or switch the engine back to 'video'."
+            )
+        if spec.render.engine != ENGINE_IMAGE and uses_audio_references(spec) and audio_vae is None:
             log.warning(
                 "Character sheet: audio references are set but no audio VAE is "
                 "connected; they will only condition the text encoder."
@@ -961,6 +1233,23 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                 spec.notes.append(
                     "one-pass sheet writes no clips - each cell's clip comes from the per-cell "
                     "pass (export clips)."
+                )
+        elif spec.render.engine == ENGINE_IMAGE:
+            # A still has no previous cell to continue from and no audio to mux into a clip.
+            if str(spec.render.continuity or DEFAULT_CONTINUITY).strip().lower() != "off":
+                spec.warnings.append(
+                    "the image engine renders stills, so there is no previous cell to continue "
+                    "from - 'continuation' was ignored."
+                )
+            if spec.render.export_video:
+                spec.notes.append(
+                    "the image engine renders stills - 'export clips' produced nothing."
+                )
+            ignored = [ref for ref in spec.refs if ref.enabled and ref.kind != "picture"]
+            if ignored:
+                spec.warnings.append(
+                    f"the image engine takes picture references only: {len(ignored)} enabled "
+                    "video/audio reference(s) are not sent."
                 )
 
         # The LoRAs tab's stack, applied HERE - once, before either expansion builds - so every
@@ -1008,6 +1297,8 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                 cell_size=int(cell_size) if cell_size else None,
                 ref_image_size=str(ref_image_size),
                 ref_scope=str(ref_scope),
+                engine=str(spec.render.engine),
+                image_vae=image_vae,
             )
             # The suite's own record, in the run folder beside the boards: what rendered, where each
             # board landed and how many cells it built. The panel lists the boards as ordinary
@@ -1059,10 +1350,43 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
         # Python list repr instead of the report.
         preview_lines: list[str] = []
         note_lines: list[str] = list(blur_lines)
-        if spec.render.single_pass:
+        # Which checkpoint was sampled - worth a line now that a node can hold both.
+        if image_model is not None:
+            used_socket = "image_model" if model is image_model else "model"
             note_lines.append(
-                "One-pass sheet: one H3 render for the whole sheet - one clip, so the panel's live "
-                "stream shows the whole sheet being denoised instead of one cell of it."
+                f"Model: both checkpoints are wired; this run sampled '{used_socket}' "
+                f"({spec.render.engine} engine)."
+            )
+        if model_note:
+            note_lines.append(model_note)
+        # A reference set gap, not a failure: nothing in this run says what the person wears.
+        # Said once, where the rest of the run's "why does it look like that" lines live.
+        outfit_note = missing_outfit_note(spec)
+        if outfit_note:
+            note_lines.append(outfit_note)
+        if spec.render.single_pass:
+            if spec.render.engine == ENGINE_IMAGE:
+                note_lines.append(
+                    "One-pass sheet: MiniMax-H3-Image draws the whole sheet as ONE still at 6 "
+                    "steps, CFG 1, euler/simple. Clips and audio belong to the video engine."
+                )
+            else:
+                note_lines.append(
+                    "One-pass sheet: one H3 render for the whole sheet - one clip, so the panel's "
+                    "live stream shows the whole sheet being denoised instead of one cell of it."
+                )
+        elif spec.render.engine == ENGINE_IMAGE:
+            note_lines.append(
+                "Image engine: each cell is ONE still at 6 steps, CFG 1, euler/simple; clips, "
+                "audio and latent continuation belong to the video engine."
+            )
+        if spec.render.engine == ENGINE_IMAGE and not str(spec.render.image_medium or "").strip():
+            # The medium is the one line the image engine cannot infer, and clearing it is a
+            # decision - say what it means, so a painted sheet is never a mystery.
+            note_lines.append(
+                "Medium (image engine): none - the Medium field is empty, so the model picks the "
+                "style. H3-Image tends to paint a reference photograph as an illustration; put a "
+                "medium sentence back to steer it."
             )
         # The preview switches mean the same thing in both passes, so they are reported the same
         # way and only the subject differs: one pass streams the sheet, a render streams each cell.
@@ -1073,6 +1397,12 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                 f"at {float(spec.render.preview_fps):g}fps to the panel ('{PREVIEW_EVENT}' events), "
                 f"as much of {subject} as the decoder's CPU budget affords."
             )
+            if spec.render.engine == ENGINE_IMAGE:
+                preview_lines.append(
+                    "Live preview accuracy: approximate - the panel's decoder (taeh3 / "
+                    "latent2rgb) is tuned on the H3 video VAE, so an image-engine frame previews "
+                    "the step, not the render; the sheet and cell outputs are exact."
+                )
         else:
             preview_lines.append("Live preview: off (render.livePreview).")
         preview_lines.append(
@@ -1110,6 +1440,8 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
                 scheduler=str(scheduler),
                 seed=int(spec.render.seed),
                 ref_image_size=str(ref_image_size),
+                engine=str(spec.render.engine),
+                image_vae=image_vae,
                 live_preview=bool(spec.render.live_preview),
                 comfy_preview=bool(spec.render.comfy_preview),
                 preview_frames=int(spec.render.preview_frames),
@@ -1123,7 +1455,11 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
             return io.NodeOutput(sheet, cells, report, sheet_dir, expand=graph.finalize())
 
         work_items = cell_work_items(
-            spec, cell_size=cell_size, ref_image_size=ref_image_size, ref_scope=ref_scope
+            spec,
+            cell_size=cell_size,
+            ref_image_size=ref_image_size,
+            ref_scope=ref_scope,
+            engine=str(spec.render.engine),
         )
         if not work_items:
             raise ValueError(
@@ -1151,6 +1487,8 @@ class MiniMaxH3CharacterSheet(io.ComfyNode):
             live_preview=bool(spec.render.live_preview),
             preview_frames=int(spec.render.preview_frames),
             preview_fps=float(spec.render.preview_fps),
+            engine=str(spec.render.engine),
+            image_vae=image_vae,
         )
         for line in work_summary(spec, work_items):
             log.info("Character sheet: %s", line)
@@ -1172,6 +1510,21 @@ def _spec_from_widgets(sheet_data: Any, widgets: dict[str, Any]):
     payload = plan_payload(payload, frames_per_cell=int(widgets["frames_per_cell"]))
     for warning in payload.get("warnings") or []:
         log.info("Character sheet: %s", warning)
+
+    # The engine is a widget, but the reference limit depends on it (16 pictures for the image
+    # engine, 9 for the video node), so it has to be in the payload BEFORE the spec is parsed.
+    engine = str(widgets.get("engine") or DEFAULT_ENGINE).strip().lower()
+    if engine not in ENGINES:
+        engine = DEFAULT_ENGINE
+    render_payload = payload.get("render")
+    if not isinstance(render_payload, dict):
+        render_payload = {}
+        payload["render"] = render_payload
+    render_payload["engine"] = engine
+    # The medium is the same kind of thing: a widget that wins over the payload, because the node
+    # is where it is edited. Only the image engine reads it (see sheet_spec.medium_clause).
+    if widgets.get("image_medium") is not None:
+        render_payload["imageMedium"] = str(widgets["image_medium"] or "")
 
     spec = parse_sheet_spec(payload)
     spec.warnings = drop_empty_payload_warning(spec.warnings)
@@ -1196,6 +1549,7 @@ def _spec_from_widgets(sheet_data: Any, widgets: dict[str, Any]):
     # writes the knob, and a headless run can say it in sheet_data.
     if widgets.get("single_pass") is not None:
         spec.render.single_pass = bool(widgets["single_pass"])
+    spec.render.engine = engine
     if len(spec.cells) > _MAX_WIDGET_CELLS:
         spec.cells = spec.cells[:_MAX_WIDGET_CELLS]
     return spec
@@ -1228,4 +1582,5 @@ __all__ = [
     "align_cell_size",
     "build_one_pass_graph",
     "build_sheet_graph",
+    "engine_of_model",
 ]

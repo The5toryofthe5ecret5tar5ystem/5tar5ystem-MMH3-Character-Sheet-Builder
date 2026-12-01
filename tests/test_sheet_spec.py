@@ -50,7 +50,9 @@ def _payload(**overrides):
             "videos": [{"videoFile": "cloth.mp4", "role": "clothing and body movement"}],
         },
         "sheet": {"layout": "hero-left", "columns": 2, "shortEdge": 1536, "aspect": "3:2"},
-        "render": {"framesPerCell": 22, "steps": 25, "seed": 7},
+        # the video engine explicitly: these tests pin the H3 video caption shape and its limits,
+        # and the node's own default is the image engine now
+        "render": {"framesPerCell": 22, "steps": 25, "seed": 7, "engine": "video"},
         "cells": [
             {"id": "hero", "view": "portrait", "pose": "neutral", "expression": "smile"},
             {"id": "a", "view": "front", "pose": "a-pose"},
@@ -92,6 +94,7 @@ def test_reference_limits_are_enforced_with_a_warning():
                 "audios": [{"audioFile": f"a{i}.wav"} for i in range(4)],
             },
             "cells": [{"id": "c1"}],
+            "render": {"engine": "video"},
         }
     )
     assert len(spec.pictures) == ss.MAX_PICTURES
@@ -782,19 +785,26 @@ def test_the_outfit_is_pinned_to_its_reference():
     assert "<Picture 2> must not change the hair," in framing
 
 
-def test_the_face_close_up_is_not_told_about_the_outfit():
-    """A framing that cannot show the outfit gets no outfit instruction at all.
+def test_the_face_close_up_keeps_the_outfit_it_frames():
+    """A head-only cell is still told to wear the clothes of the reference it HAS.
 
-    Checked on the framing block: the legend is the tag -> role block and still names
-    what every reference is for, but the cell itself must not be handed clothes it
-    cannot see - and the wiring drops that reference entirely (see
-    :func:`test_a_cell_only_gets_the_references_its_framing_can_show`).
+    The framing hides the outfit, so the wiring drops the outfit picture - that part is
+    still right, and the prompt never names a reference the cell was not sent. What used
+    to happen as well was *nothing*: no outfit sentence at all, which is exactly where
+    the drift showed - the face close-up came back bare-shouldered and the view from
+    behind topless, because a cropped frame was the one place the prompt stayed silent
+    about clothes while the hair got its own "does not change with the camera" sentence.
     """
     spec = _two_ref_spec(view="face")
-    prompt = ss.build_cell_prompt(spec, spec.cells[0])
+    # the references THIS cell is wired with, exactly like the node builds it
+    prompt = ss.build_cell_prompt(spec, spec.cells[0], refs=ss.cell_references(spec, spec.cells[0]))
     framing = prompt.split("\n\n")[-1]
-    assert "Take the face, the glasses and the hair only from <Picture 1>." in framing
-    assert "clothing" not in framing
+    # the exclusive form needs two references; the cell is wired with one, so it is the plain
+    # assignment - and the outfit sentence names that same picture, never the dropped one
+    assert "Use <Picture 1> for the face, the glasses and the hair." in framing
+    assert "Wear the same clothes as <Picture 1>" in framing
+    assert "not bare skin" in framing
+    assert "<Picture 2>" not in framing, "the dropped outfit picture is never named"
     # no headwear from the other picture is exactly the bow-in-the-hair report
     assert "no added headwear" in framing
 

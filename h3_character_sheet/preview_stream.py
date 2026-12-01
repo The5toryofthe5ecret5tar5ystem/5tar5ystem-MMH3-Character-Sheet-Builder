@@ -41,6 +41,12 @@ When the tiny VAE is not installed (or will not build), the preview falls back t
 latent2rgb factors: 3ms a frame, no model, no thread - blurrier, but never absent and never
 expensive, and it loops too.
 
+The image engine streams through the same wrapper (``still=True``). Its step latent is one
+full-size still instead of a small cell, so it is average-pooled to about
+:data:`PREVIEW_STILL_SIDE` before decoding - the same picture, blurred, at preview cost rather than
+seconds of CPU per step. Both decoders are tuned on the *video* VAE, so an image-engine frame is an
+approximation of the step; the pack's own outputs are decoded through the image VAE and are exact.
+
 Note on the wire format: the frames go as a list of JPEG data URLs and the panel cycles them. An
 animated image would be one payload instead of N, but Pillow here reports ``webp: True,
 webp_anim: False`` - it cannot write one - and a GIF would cost 256 colours and often more bytes
@@ -432,6 +438,36 @@ class _Worker(threading.Thread):
                                 "falling back to latent2rgb", exc)
 
 
+#: Longest side a STILL's preview is decoded at (see ``_pool_still_latent``). A video cell's
+#: latent is already far smaller; the image engine's still decodes to the whole 4-16 MP render.
+PREVIEW_STILL_SIDE = 768
+
+
+def _pool_still_latent(latent: Any) -> Any:
+    """Average-pool a still latent so its decode costs preview money, not render money.
+
+    The video path streams one small cell (288x512 out), so no pooling is wanted there. The
+    image engine samples one frame at the full sheet size: decoded at that size the CPU tiny VAE
+    spends seconds per step and the panel shrinks the result back to ``MAX_WIDTH`` anyway.
+    Pooling the latent first keeps the same picture at ~``PREVIEW_STILL_SIDE`` - blurrier, which
+    is what a preview is. The real outputs are decoded from the untouched latent elsewhere.
+    """
+    import torch
+
+    try:
+        if int(latent.dim()) != 5:
+            return latent
+        height, width = int(latent.shape[3]), int(latent.shape[4])
+    except (AttributeError, IndexError, TypeError):
+        return latent
+    # 16 = the H3 VAE's spatial compression (8) times the patch size (2).
+    factor = (max(height, width) * 16 + PREVIEW_STILL_SIDE - 1) // PREVIEW_STILL_SIDE
+    if factor <= 1:
+        return latent
+    pooled = torch.nn.functional.avg_pool2d(latent[:, :, 0].float(), factor)
+    return pooled.unsqueeze(2).to(latent.dtype)
+
+
 # --------------------------------------------------------------------------- #
 # the wrapper
 # --------------------------------------------------------------------------- #
@@ -462,11 +498,16 @@ class _SheetPreviewWrapper:
         cell_ids: list[str] | None = None,
         whole_sheet: bool = False,
         segments: list[dict[str, Any]] | None = None,
+        still: bool = False,
     ) -> None:
         self.name = name
         self.node_id = node_id
         self.cells_total = int(cells_total or 0)
         self.whole_sheet = bool(whole_sheet)
+        #: True for the image engine: each sampler call draws ONE still at the render's full
+        #: size, so the latent is pooled before decoding (see ``_pool_still_latent``) and the
+        #: frame is an approximation - the decoders are tuned on the video VAE.
+        self.still = bool(still)
         #: One entry per SUITE BOARD, in render order: ``{id, label, folder, calls, whole_sheet}``
         #: (see ``suite.board_segments``). A suite's wrapper sits on the model every board samples
         #: through, so the stream is one run of sampler calls across all of them - without this
@@ -599,6 +640,8 @@ class _SheetPreviewWrapper:
         # The whole latent prefix goes to the worker (a few hundred KB): how much of it becomes
         # frames is decided there, from the budget and the rate this box measured.
         clip = latent.detach().to("cpu", copy=True)
+        if self.still:
+            clip = _pool_still_latent(clip)
         cell = self._cell
         segment, board_position, board_calls = self.board_of(cell)
         if segment is not None:
@@ -724,6 +767,7 @@ def attach_sheet_preview(
     cell_ids: list[str] | None = None,
     whole_sheet: bool = False,
     segments: list[dict[str, Any]] | None = None,
+    still: bool = False,
 ) -> Any:
     """Return the model with the sheet-preview wrapper attached (or the model unchanged).
 
@@ -733,7 +777,8 @@ def attach_sheet_preview(
     ``whole_sheet`` marks a render whose single clip IS the sheet (the one-pass sheet, see
     ``one_pass``): one sampler call, nothing to re-roll per cell, so the panel labels the stream
     as the sheet rather than as "cell 1". ``segments`` is the same idea for a SUITE - the boards
-    in render order, so every clip can name the board it belongs to.
+    in render order, so every clip can name the board it belongs to. ``still`` marks the image
+    engine, whose step latent is one full-size still (pooled before decoding, approximate).
     """
     if comfy is None or model is None or not (mute or stream):
         return model
@@ -744,7 +789,7 @@ def attach_sheet_preview(
         name=name, node_id=node_id, cells_total=cells_total, mute=mute, stream=stream,
         sender=sender, latent_format=latent_format, source=source, max_frames=max_frames,
         fps=fps, budget=budget, cell_ids=cell_ids, whole_sheet=whole_sheet,
-        segments=segments,
+        segments=segments, still=still,
     )
     try:
         wrapped = model.clone()

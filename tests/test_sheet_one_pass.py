@@ -59,12 +59,18 @@ def outputs(tmp_path, monkeypatch):
 
 
 def _payload(**overrides):
+    # These tests pin the VIDEO one-pass path (its canvas ceiling, its caption sections, its
+    # 5-frame grid). The image engine is the node's default now, so the engine is stated here
+    # rather than left to the default - a `render=` override merges, it does not replace it.
+    render = {"engine": "video"}
+    render.update(overrides.pop("render", None) or {})
     payload = {
         "name": "one-pass sheet",
         "globalPrompt": "a woman in her thirties with copper hair",
         "negativePrompt": "text, watermark",
         "refs": {"pictures": [{"imageFile": "face.png", "role": "face and hair"}]},
         "sheet": {"layout": "turnaround", "aspect": "21:9", "shortEdge": 2048, "captions": False},
+        "render": render,
         "cells": [{"id": view, "view": view} for view in _FIVE_VIEWS],
     }
     payload.update(overrides)
@@ -707,6 +713,7 @@ def test_the_node_wires_the_one_pass_expansion_and_reports_it():
         output_name="one-pass sheet",
         single_pass=True,
         continuity="auto",
+        engine="video",
     )
     # The report output is the sink's own report LINK. It used to be a formatted Python list repr,
     # which is why the notes now travel in the payload instead.
